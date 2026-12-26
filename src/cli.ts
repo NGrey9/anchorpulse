@@ -21,26 +21,33 @@ function formatInspectMarkdown(idl: NormalizedIdl): string {
   );
   lines.push('');
   lines.push('## Instructions');
-  lines.push('| Instruction | Discriminator Valid | Accounts | Args |');
+  lines.push('| Instruction | 8-Byte Discriminator | Accounts | Args |');
   lines.push('| --- | --- | --- | --- |');
   for (const ix of idl.instructions) {
     const accList = ix.accounts
-      .map((a) => `${a.name}${a.signer ? ' [S]' : ''}${a.writable ? ' [W]' : ''}${a.pda ? ' [PDA]' : ''}`)
+      .map((a) => `${a.name}${a.signer ? ' [SIGNER]' : ''}${a.writable ? ' [MUT]' : ''}${a.pda ? ' [PDA]' : ''}${a.isInit ? ' [INIT]' : ''}`)
       .join(', ');
     const argList = ix.args.map((a) => `${a.name}: ${a.type}`).join(', ') || 'none';
+    const discStatus = ix.discriminatorValid ? `\`0x${ix.discriminatorHex}\` (OK)` : `\`0x${ix.discriminatorHex}\` (MISMATCH)`;
     lines.push(
-      `| \`${ix.name}\` | ${ix.discriminatorValid ? 'YES' : 'MISMATCH'} | ${accList} | ${argList} |`,
+      `| \`${ix.name}\` | ${discStatus} | ${accList} | ${argList} |`,
     );
   }
   if (idl.accounts.length > 0) {
     lines.push('');
-    lines.push('## Account Struct Layouts');
-    lines.push('| Account | Discriminator Valid | Estimated Size | Fields |');
-    lines.push('| --- | --- | --- | --- |');
+    lines.push('## Account Struct Layouts & Rent-Exempt Estimates');
+    lines.push('| Account | Discriminator | Estimated Size | Rent-Exempt Minimum | Fields |');
+    lines.push('| --- | --- | --- | --- | --- |');
     for (const acc of idl.accounts) {
       const sz = acc.estimatedBytes !== null ? `${acc.estimatedBytes} B` : 'dynamic';
+      const rent =
+        acc.rentExemptLamports !== null && acc.rentExemptSol !== null
+          ? `${acc.rentExemptLamports.toLocaleString('en-US')} lamports (${acc.rentExemptSol})`
+          : 'dynamic';
       const fieldStr = acc.fields.map((f) => `${f.name}:${f.type}`).join(', ');
-      lines.push(`| \`${acc.name}\` | ${acc.discriminatorValid ? 'YES' : 'MISMATCH'} | ${sz} | ${fieldStr} |`);
+      lines.push(
+        `| \`${acc.name}\` | \`0x${acc.discriminatorHex}\` (${acc.discriminatorValid ? 'OK' : 'MISMATCH'}) | ${sz} | ${rent} | ${fieldStr} |`,
+      );
     }
   }
   return lines.join('\n');
@@ -71,7 +78,7 @@ function getAllFlagValues(args: string[], flag: string): string[] {
 }
 
 function printUsage(): void {
-  const text = `AnchorPulse v1.0.0 — Local-First Solana Anchor IDL Inspector, Security Scanner & MCP Server
+  const text = `AnchorPulse v1.1.0 — Local-First Solana Anchor IDL Inspector, Security Scanner & MCP Server
 
 Usage:
   node src/cli.ts inspect <idl.json> [--format json|markdown]

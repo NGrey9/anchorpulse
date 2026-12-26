@@ -70,6 +70,14 @@ function loadFixturesPayload(): Record<string, string> {
       join(FIXTURES_DIR, 'vault-vulnerable', 'vault_vulnerable.rs'),
       'utf8',
     ),
+    stakingPoolV1Idl: readFileSync(
+      join(FIXTURES_DIR, 'token2022-staking', 'staking_pool_v1.idl.json'),
+      'utf8',
+    ),
+    stakingPoolV2Idl: readFileSync(
+      join(FIXTURES_DIR, 'token2022-staking', 'staking_pool_v2_upgrade.idl.json'),
+      'utf8',
+    ),
   };
 }
 
@@ -90,7 +98,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
       const pathname = url.pathname;
 
       if (req.method === 'GET' && pathname === '/api/health') {
-        sendJson(res, 200, { ok: true, service: 'anchorpulse', version: '1.0.0' });
+        sendJson(res, 200, { ok: true, service: 'anchorpulse', version: '1.1.0' });
         return;
       }
 

@@ -233,3 +233,27 @@ export function bytesToHex(bytes: Uint8Array | number[]): string {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+export const SOLANA_ACCOUNT_STORAGE_OVERHEAD = 128;
+export const SOLANA_LAMPORTS_PER_BYTE_YEAR = 3480;
+export const SOLANA_RENT_EXEMPTION_YEARS = 2;
+export const SOLANA_LAMPORTS_PER_SOL = 1_000_000_000;
+
+/**
+ * Computes Solana runtime minimum rent-exempt balance in lamports:
+ * (128 byte account header + dataBytes) * 3480 lamports/byte-year * 2 years.
+ */
+export function estimateRentExemptLamports(dataBytes: number): number {
+  if (!Number.isFinite(dataBytes) || dataBytes < 0) {
+    throw new Error(`Invalid Solana account data size: ${String(dataBytes)}`);
+  }
+  return (
+    (SOLANA_ACCOUNT_STORAGE_OVERHEAD + Math.ceil(dataBytes)) *
+    SOLANA_LAMPORTS_PER_BYTE_YEAR *
+    SOLANA_RENT_EXEMPTION_YEARS
+  );
+}
+
+export function formatLamportsAsSol(lamports: number): string {
+  return `${(lamports / SOLANA_LAMPORTS_PER_SOL).toFixed(8)} SOL`;
+}

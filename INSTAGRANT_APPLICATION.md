@@ -10,10 +10,10 @@
 
 - **Project Title:** AnchorPulse — Open-Source Anchor IDL Diff, 8-Rule Pre-Flight Security Scanner & Native MCP Server for Solana Developers
 - **Applicant:** Nguyen Thanh Nhan (`NGrey9`, VeriStack Studio — Vietnam-based builder)
-- **Contact:** `nguyennhanqng123@gmail.com` · GitHub: `https://github.com/NGrey9/anchorpulse` · Live Explorer: `https://ngrey9.github.io/anchorpulse/`
+- **Contact:** `nguyennhanqng123@gmail.com` · GitHub: `https://github.com/NGrey9`
 - **Grant Category:** Developer Tooling / Security Public Goods (100% Equity-Free, MIT License)
 - **Requested Amount:** **`$7,500` USDG/USDC** (milestone-based across 30 calendar days: `$2,500` x 3 verifiable milestones)
-- **Current Stage:** Working MVP complete and verified locally (CLI + 8-rule Rust/IDL scanner + v0.30+/Legacy IDL diff + SARIF 2.1.0 + pure-BigInt Ed25519 PDA engine + 4-tool native `stdio` MCP server + zero-CDN Local Web Explorer UI + full automated test & Playwright suites).
+- **Current Stage:** Working `v1.1.0` product live and verified locally & on GitHub Pages (`https://ngrey9.github.io/anchorpulse/`) — CLI + 8-rule Rust/IDL scanner with Side-by-Side Patch Diffs & 1-Click Auto-Fix + v0.30+/Legacy IDL Account-Matrix & Rent-Exempt Estimator + Token-2022 Staking Upgrade Diff + SARIF 2.1.0 / Markdown export + pure-BigInt Ed25519 PDA engine + 4-tool native `stdio` MCP server + 3-Preset Web Explorer + full automated test & dual-mode Playwright suites.
 
 ---
 
@@ -75,7 +75,7 @@ No funds are requested for marketing fluff or closed-source infrastructure. Ever
 
 ## 5. Proof of Execution & Honest Risk Disclosure
 
-- **Already Built Before Asking for Funding:** The complete AnchorPulse v1.0.0 codebase (core IDL parser, breaking-change diff engine, 8-rule Rust+IDL scanner, SARIF 2.1.0 exporter, pure-BigInt Ed25519 PDA verifier, 4-tool native `stdio` MCP server, Local Web Explorer UI, and automated test + Playwright Chromium suites) is already implemented and verifiable locally today.
+- **Already Built Before Asking for Funding:** The complete AnchorPulse `v1.1.0` codebase (Account-Matrix & Rent-Exempt IDL inspector, breaking-change diff engine with Token-2022 staking upgrade preset, 8-rule Rust+IDL scanner with side-by-side patch diffs & 1-click Auto-Fix preview, SARIF 2.1.0 / Markdown exporters, pure-BigInt Ed25519 PDA verifier, 4-tool native `stdio` MCP server, 100% client-side GitHub Pages Web Explorer, and full automated test + Playwright Chromium suites) is already implemented and verifiable locally today.
 - **Honest Technical Limitations:** Static analysis on Rust source without full `rustc`/MIR compilation cannot trace complex cross-crate macro expansions or runtime CPI call graphs. AnchorPulse explicitly documents its scope as a sub-second pre-flight static guardrail—complementing, not replacing, `anchor test`, Trident fuzzing, and human security audits.
 - **AI-Assisted Development Disclosure:** Core specifications, security rules, cryptographic test vectors, and test harnesses were authored with AI-assisted coding workflows and verified end-to-end through deterministic tests, mainnet PDA cross-checks, and adversarial negative/positive fixtures.
 - **Vietnam Compliance Note:** As a Vietnam-based builder operating under Vietnam's Law on Digital Technology Industry (effective Jan 1, 2026), Resolution `05/2025/NQ-CP`, and Decree `284/2026/NĐ-CP`, the applicant will coordinate disbursement format and tax documentation responsibly with Superteam Vietnam / Solana Foundation upon grant approval.

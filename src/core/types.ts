@@ -22,6 +22,7 @@ export interface NormalizedInstructionAccount {
   writable: boolean;
   signer: boolean;
   optional: boolean;
+  isInit: boolean;
   address?: string;
   pda?: NormalizedPda;
   relations: string[];
@@ -39,21 +40,37 @@ export interface NormalizedField {
 export interface NormalizedInstruction {
   name: string;
   canonicalName: string;
+  discriminatorPreimage: string;
   declaredDiscriminator: number[] | null;
   expectedDiscriminator: number[];
+  discriminatorHex: string;
+  expectedDiscriminatorHex: string;
   discriminatorValid: boolean;
   accounts: NormalizedInstructionAccount[];
   args: NormalizedField[];
   docs: string[];
 }
 
+export interface BorshLayoutEntry {
+  name: string;
+  type: string;
+  offset: number | null;
+  bytes: number | null;
+}
+
 export interface NormalizedAccountDef {
   name: string;
+  discriminatorPreimage: string;
   declaredDiscriminator: number[] | null;
   expectedDiscriminator: number[];
+  discriminatorHex: string;
+  expectedDiscriminatorHex: string;
   discriminatorValid: boolean;
   fields: NormalizedField[];
+  layoutOffsets: BorshLayoutEntry[];
   estimatedBytes: number | null;
+  rentExemptLamports: number | null;
+  rentExemptSol: string | null;
   hasDynamicFields: boolean;
 }
 
@@ -178,6 +195,23 @@ export interface SecurityScanReport {
     status: 'PASS' | 'WARN' | 'FAIL';
     detail: string;
   }>;
+}
+
+export interface AutoFixPatchItem {
+  ruleId: string;
+  cwe: string;
+  line: number;
+  symbol: string;
+  before: string;
+  after: string;
+}
+
+export interface AutoFixPreview {
+  originalSource: string;
+  patchedSource: string;
+  appliedRuleIds: string[];
+  changedLines: number;
+  patchItems: AutoFixPatchItem[];
 }
 
 export interface PdaSeedInput {

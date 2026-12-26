@@ -4,36 +4,70 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'">
-  <title>AnchorPulse — Client-Side Solana Anchor IDL Inspector, Diff &amp; Security Explorer</title>
-  <meta name="description" content="100% client-side Solana Anchor IDL Inspector, Breaking-Change Diff (SARIF 2.1.0), 8-Rule Rust+IDL Security Pre-Flight Scanner, and Ed25519 Off-Curve PDA Blueprint Studio.">
+  <title>AnchorPulse v1.1.0 — Solana Anchor IDL Inspector, Patch Diff &amp; Security Explorer</title>
+  <meta name="description" content="100% client-side Solana Anchor IDL Account-Matrix &amp; Rent-Exempt Inspector, Breaking-Change Diff (SARIF 2.1.0), 8-Rule Rust+IDL Security Patch Diff Scanner, and Ed25519 PDA Blueprint Studio.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a class="brand" href="./index.html">
       <div class="brand-mark" aria-hidden="true">AP</div>
       <div class="brand-copy">
-        <h1>AnchorPulse</h1>
-        <p class="subtitle">100% Client-Side Solana Anchor IDL Inspector, Breaking-Change Diff &amp; 8-Rule Security Pre-Flight</p>
+        <h1>AnchorPulse <span class="version-tag">v1.1.0</span></h1>
+        <p class="subtitle">100% Client-Side Solana Anchor IDL Account-Matrix, Breaking-Change Diff &amp; 8-Rule Rust Patch Studio</p>
       </div>
-    </div>
+    </a>
     <div class="topbar-badges">
       <span class="pill pill-mint">100% Client-Side · 0 Server / 0 RPC / 0 Keys</span>
       <span class="pill pill-violet">Native stdio MCP · SARIF 2.1.0</span>
-      <a class="pill pill-link" href="https://github.com/NGrey9/anchorpulse" target="_blank" rel="noopener noreferrer">GitHub (MIT)</a>
+      <a class="pill pill-link" href="./privacy.html">Zero-Telemetry Policy</a>
     </div>
   </header>
 
+  <section class="preset-library" aria-label="Solana Ecosystem Preset Library">
+    <div class="preset-library-inner">
+      <div class="preset-library-head">
+        <span class="preset-eyebrow">Solana Ecosystem 1-Click Preset Library</span>
+        <span class="meta-hint">Instant Demo Day Scenarios · Runs 100% In-Browser</span>
+      </div>
+      <div class="preset-grid">
+        <button type="button" class="preset-card-btn preset-card-crit" id="btn-eco-preset-vuln">
+          <span class="preset-card-top">
+            <span class="preset-card-title">1. Vulnerable Vault</span>
+            <span class="badge badge-critical">8/8 CWE · FAIL</span>
+          </span>
+          <span class="preset-card-desc">Scan all 8 Anchor rules (AP-SEC-001..008) with side-by-side Rust patch diffs &amp; 1-click Auto-Fix.</span>
+        </button>
+
+        <button type="button" class="preset-card-btn preset-card-pass" id="btn-eco-preset-secure">
+          <span class="preset-card-top">
+            <span class="preset-card-title">2. Hardened SPL Vault</span>
+            <span class="badge badge-pass">0/8 PASS · 57 B</span>
+          </span>
+          <span class="preset-card-desc">Verify 0/8 security gate pass, VaultState 57 B Borsh layout &amp; 1,287,600 lamports rent estimate.</span>
+        </button>
+
+        <button type="button" class="preset-card-btn preset-card-violet" id="btn-eco-preset-token2022">
+          <span class="preset-card-top">
+            <span class="preset-card-title">3. Token-2022 Staking Diff</span>
+            <span class="badge badge-warn">SIGNER + PDA SHIFT</span>
+          </span>
+          <span class="preset-card-desc">Compare Token-2022 Staking Pool v1 -&gt; v2 upgrade to catch CRITICAL signer drop &amp; PDA seed shift.</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
   <nav class="tab-bar" role="tablist" aria-label="AnchorPulse Modules">
     <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="inspect" id="tab-btn-inspect">
-      1. IDL Inspector
+      1. IDL Account-Matrix &amp; Rent
     </button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="diff" id="tab-btn-diff">
       2. Breaking-Change Diff
     </button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="security" id="tab-btn-security">
-      3. Security Pre-Flight (8 Rules)
+      3. Security Pre-Flight &amp; Patch Diff (8 Rules)
     </button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="pda" id="tab-btn-pda">
       4. PDA Blueprint Studio
@@ -49,6 +83,7 @@
           <button type="button" class="btn btn-secondary" id="btn-load-secure-idl">Vault Secure (v0.30+)</button>
           <button type="button" class="btn btn-secondary" id="btn-load-legacy-idl">Vault Legacy (v0.29)</button>
           <button type="button" class="btn btn-secondary" id="btn-load-vuln-idl">Vault Vulnerable (v0.30+)</button>
+          <button type="button" class="btn btn-secondary" id="btn-load-staking-idl">Token-2022 Staking Pool</button>
         </div>
         <div class="toolbar-group">
           <button type="button" class="btn btn-primary" id="btn-run-inspect">Inspect IDL</button>
@@ -67,13 +102,19 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Normalized Program Surface</h2>
+            <h2>Account-Matrix, Discriminators &amp; Rent Layout</h2>
             <span class="meta-hint" id="inspect-format-badge">Ready</span>
           </div>
           <div id="inspect-error" class="alert-box alert-error is-hidden" role="alert"></div>
           <div id="inspect-kpis" class="kpi-row"></div>
           <div id="inspect-diagnostics" class="stack-list"></div>
+          <div class="section-subhead">
+            <h3>Instruction Account-Matrix &amp; 8-Byte SHA-256 Discriminators</h3>
+          </div>
           <div id="inspect-instructions" class="stack-list"></div>
+          <div class="section-subhead">
+            <h3>Account Struct Borsh Layout &amp; Rent-Exempt Lamports</h3>
+          </div>
           <div id="inspect-accounts" class="stack-list"></div>
         </div>
       </div>
@@ -86,10 +127,13 @@
           <span class="toolbar-label">Preset Diff:</span>
           <button type="button" class="btn btn-secondary" id="btn-diff-preset-sec-vuln">Secure -&gt; Vulnerable (Breaking)</button>
           <button type="button" class="btn btn-secondary" id="btn-diff-preset-legacy-v30">Legacy v0.29 -&gt; v0.30+</button>
+          <button type="button" class="btn btn-secondary" id="btn-diff-preset-token2022">Token-2022 Staking v1 -&gt; v2</button>
         </div>
         <div class="toolbar-group">
           <button type="button" class="btn btn-primary" id="btn-run-diff">Run Breaking-Change Diff</button>
           <button type="button" class="btn btn-outline" id="btn-export-diff-sarif">Preview SARIF 2.1.0</button>
+          <button type="button" class="btn btn-secondary" id="btn-download-diff-sarif">Download SARIF</button>
+          <button type="button" class="btn btn-secondary" id="btn-download-diff-md">Download Markdown</button>
         </div>
       </div>
 
@@ -130,12 +174,15 @@
       <div class="toolbar">
         <div class="toolbar-group">
           <span class="toolbar-label">Load Program + IDL:</span>
-          <button type="button" class="btn btn-secondary" id="btn-scan-preset-vuln">Vault Vulnerable (All 8 Rules)</button>
-          <button type="button" class="btn btn-secondary" id="btn-scan-preset-secure">Vault Secure (0 Findings)</button>
+          <button type="button" class="btn btn-secondary" id="btn-scan-preset-vuln">Vault Vulnerable (8/8 CWE)</button>
+          <button type="button" class="btn btn-secondary" id="btn-scan-preset-secure">Hardened SPL Vault (0/8 PASS)</button>
         </div>
         <div class="toolbar-group">
           <button type="button" class="btn btn-primary" id="btn-run-scan">Run Security Pre-Flight</button>
+          <button type="button" class="btn btn-accent" id="btn-autofix-preview">1-Click Auto-Fix Preview</button>
           <button type="button" class="btn btn-outline" id="btn-export-scan-sarif">Preview SARIF 2.1.0</button>
+          <button type="button" class="btn btn-secondary" id="btn-download-scan-sarif">Download SARIF</button>
+          <button type="button" class="btn btn-secondary" id="btn-download-scan-md">Download Audit (.md)</button>
         </div>
       </div>
 
@@ -143,7 +190,7 @@
         <div class="card">
           <div class="card-head">
             <h2>Anchor Rust Source (.rs)</h2>
-            <span class="meta-hint">AP-SEC-001 .. AP-SEC-008</span>
+            <span class="meta-hint">Paste any Anchor Rust · AP-SEC-001..008</span>
           </div>
           <label class="sr-only" for="scan-rust-input">Anchor Rust Program Source</label>
           <textarea id="scan-rust-input" class="code-input" spellcheck="false"></textarea>
@@ -156,11 +203,24 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Pre-Flight Security Gate</h2>
+            <h2>Pre-Flight Security Gate &amp; Rust Patch Diffs</h2>
             <span class="meta-hint" id="scan-gate-badge">Pending</span>
           </div>
           <div id="scan-error" class="alert-box alert-error is-hidden" role="alert"></div>
           <div id="scan-kpis" class="kpi-row"></div>
+          <div id="scan-autofix-wrap" class="autofix-box is-hidden">
+            <div class="autofix-head">
+              <div>
+                <h3>1-Click Auto-Fix Patch Preview</h3>
+                <p class="item-meta" id="scan-autofix-summary"></p>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-autofix">Apply Patched Rust &amp; Re-Scan</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-autofix">Copy Full Patched Rust</button>
+              </div>
+            </div>
+            <pre id="scan-autofix-output" class="code-output diff-code-fix"></pre>
+          </div>
           <div id="scan-crosschecks" class="stack-list"></div>
           <div id="scan-findings" class="stack-list"></div>
           <div id="scan-sarif-wrap" class="sarif-box is-hidden">
@@ -208,11 +268,17 @@
           </div>
           <div id="pda-summary" class="kpi-row"></div>
           <div class="snippet-block">
-            <h3>Anchor Rust Constraint</h3>
+            <div class="snippet-head">
+              <h3>Anchor Rust Constraint</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-pda-rust">Copy Rust</button>
+            </div>
             <pre id="pda-rust-snippet" class="code-output"></pre>
           </div>
           <div class="snippet-block">
-            <h3>TypeScript (@solana/web3.js)</h3>
+            <div class="snippet-head">
+              <h3>TypeScript (@solana/web3.js)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-pda-ts">Copy TypeScript</button>
+            </div>
             <pre id="pda-ts-snippet" class="code-output"></pre>
           </div>
         </div>
@@ -221,11 +287,10 @@
   </main>
 
   <footer class="footer">
-    <span>AnchorPulse v1.0.0 · MIT Open-Source Public Good by Nguyen Thanh Nhan (VeriStack Studio)</span>
+    <span>AnchorPulse v1.1.0 · MIT Open-Source Public Good for Solana Builders (VeriStack Studio)</span>
     <nav class="footer-links" aria-label="Footer Links">
       <a href="./privacy.html">Privacy &amp; Zero-Telemetry</a>
-      <a href="https://github.com/NGrey9/anchorpulse" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a href="https://github.com/NGrey9/anchorpulse/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+      <span>Zero Telemetry · Zero RPC · Zero External CDNs</span>
     </nav>
   </footer>
 

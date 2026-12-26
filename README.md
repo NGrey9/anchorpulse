@@ -1,6 +1,6 @@
-# AnchorPulse
+# AnchorPulse `v1.1.0`
 
-**Zero-dependency, local-first Solana Anchor IDL Inspector, Breaking-Change Diff Engine (SARIF 2.1.0), 8-Rule Static Security Pre-Flight Scanner, Ed25519 PDA Blueprint Studio, and Native `stdio` MCP Server.**
+**Zero-dependency, local-first Solana Anchor IDL Account-Matrix & Rent-Exempt Inspector, Breaking-Change Diff Engine (SARIF 2.1.0), 8-Rule Static Security Pre-Flight Scanner with Before/After Rust Patch Diffs & 1-Click Auto-Fix, Ed25519 PDA Blueprint Studio, and Native `stdio` MCP Server.**
 
 - **Live 1-Click Web Explorer (GitHub Pages):** [https://ngrey9.github.io/anchorpulse/](https://ngrey9.github.io/anchorpulse/) *(100% client-side in your browser — zero install, zero backend, zero RPC, zero private keys)*
 - **Source Repository:** [https://github.com/NGrey9/anchorpulse](https://github.com/NGrey9/anchorpulse)
@@ -21,14 +21,14 @@ Solana teams and AI coding agents (Cursor, Claude Desktop, Windsurf) routinely h
 
 ---
 
-## Live Browser Explorer (Zero Setup)
+## Live Browser Explorer (Zero Setup — 3-Preset Solana Ecosystem Library)
 
-Open **[https://ngrey9.github.io/anchorpulse/](https://ngrey9.github.io/anchorpulse/)** to try all four interactive workbenches directly in your browser with bundled secure, legacy, and vulnerable reference fixtures:
+Open **[https://ngrey9.github.io/anchorpulse/](https://ngrey9.github.io/anchorpulse/)** to launch all four interactive workbenches directly in your browser using the **1-Click Solana Ecosystem Preset Library** *(1. Vulnerable Vault 8/8 CWE · 2. Hardened SPL Vault 0/8 PASS · 3. Token-2022 Staking Pool Upgrade Diff)*:
 
-1. **IDL Inspector:** Parse Anchor `v0.30+` and Legacy `v0.28`/`v0.29` IDLs, verify 8-byte SHA-256 discriminators, inspect fixed Borsh account sizes, and view `SIGNER` / `MUT` / `PDA` / `FIXED` matrices.
-2. **Breaking-Change Diff + SARIF 2.1.0:** Diff any two IDLs (including Legacy → `v0.30+` upgrades), flag `CRITICAL` security regressions (such as dropped `signer` flags), and preview OASIS SARIF 2.1.0 output.
-3. **Security Pre-Flight (8 Rules):** Scan Anchor Rust `.rs` source with optional matching IDL cross-checks, inspect exact line citations and recommended Rust patches, and export SARIF 2.1.0.
-4. **PDA Blueprint Studio:** Derive canonical Solana PDAs offline using pure-`BigInt` Ed25519 off-curve math (preloaded with the verified Solana Mainnet Wrapped SOL Metaplex Metadata PDA `6dM4TqWyWJsbx7obrdLcviBkTafD5E8av61zfU6jq57X`, bump `255`) and generate copy-paste Anchor Rust & `@solana/web3.js` TypeScript snippets.
+1. **IDL Account-Matrix, Discriminators & Rent-Exempt Inspector:** Parse Anchor `v0.30+` and Legacy `v0.28`/`v0.29` IDLs, inspect every instruction's visual **Account-Matrix** (`SIGNER`, `MUTABLE`, `PDA`, `INIT`, `FIXED`, plus red `NO SIGNER!` alerts), verify 8-byte `sha256("global:<snake_case>")[0..8]` discriminators, and inspect **Borsh byte-offset layouts + Solana runtime Rent-Exempt Lamports** (`(128 + dataBytes) × 6,960` — e.g., `VaultState = 57 B` → `1,287,600 lamports / 0.00128760 SOL`).
+2. **Breaking-Change Diff + SARIF 2.1.0 / Markdown Export:** Diff any two IDLs (including Legacy → `v0.30+` and **Token-2022 Staking Pool v1 → v2** upgrades), flag `CRITICAL` signer regressions + PDA seed shifts + Borsh layout mutations, preview SARIF 2.1.0, and download `.sarif.json` or `.md` reports.
+3. **Security Pre-Flight & Before/After Rust Patch Studio (8 Rules · 8/8 CWE Parity):** Scan `vault_vulnerable.rs` or any Anchor Rust code pasted directly into the browser; every finding (`AP-SEC-001..008`) renders a **Side-by-Side Vulnerable vs Patched Rust Diff**, **Copy Fixed Rust Patch** button, **1-Click Auto-Fix Preview** (apply patched Rust & re-scan straight to `GATE PASS`), and client-side **Download SARIF 2.1.0 / Markdown Audit Report**.
+4. **PDA Blueprint Studio:** Derive canonical Solana PDAs offline using pure-`BigInt` Ed25519 off-curve math (preloaded with the verified Solana Mainnet Wrapped SOL Metaplex Metadata PDA `6dM4TqWyWJsbx7obrdLcviBkTafD5E8av61zfU6jq57X`, bump `255`) and copy ready-to-use Anchor Rust & `@solana/web3.js` TypeScript snippets.
 
 ---
 
@@ -73,8 +73,9 @@ cd anchorpulse
 # 1. Inspect an Anchor IDL and verify SHA-256 discriminators
 node src/cli.ts inspect fixtures/vault-secure/vault_secure.idl.json --format markdown
 
-# 2. Diff two IDLs for breaking changes & security regressions (SARIF 2.1.0 for CI)
+# 2. Diff two IDLs for breaking changes & security regressions (Vault or Token-2022 Staking Pool v1 -> v2)
 node src/cli.ts diff fixtures/vault-secure/vault_secure.idl.json fixtures/vault-vulnerable/vault_vulnerable.idl.json --format sarif
+node src/cli.ts diff fixtures/token2022-staking/staking_pool_v1.idl.json fixtures/token2022-staking/staking_pool_v2_upgrade.idl.json --format markdown
 
 # 3. Run CI breaking-change gate (exits 2 on breaking changes, 0 when compatible)
 node src/cli.ts diff fixtures/vault-secure/vault_secure.idl.json fixtures/vault-vulnerable/vault_vulnerable.idl.json --fail-on-breaking
@@ -163,9 +164,9 @@ anchorpulse/
 │       ├── pda-blueprint.ts      # Canonical PDA solver & Rust/TypeScript code generator
 │       ├── sarif.ts              # OASIS SARIF 2.1.0 exporter
 │       └── types.ts              # Shared TypeScript interfaces
-├── web/                          # Local Web Explorer UI (zero CDN, zero innerHTML)
-├── docs/                         # GitHub Pages 100% client-side Web Explorer + privacy.html
-├── fixtures/                     # Hardened vault-secure (v0.30+ & v0.29) and vault-vulnerable fixtures
+├── web/                          # Local Web Explorer UI (zero CDN, zero innerHTML, byte-identical to docs/)
+├── docs/                         # GitHub Pages 100% client-side Web Explorer (byte-identical to web/ + .nojekyll)
+├── fixtures/                     # Vault Secure (v0.30+/v0.29), Vault Vulnerable & Token-2022 Staking Pool v1/v2
 ├── tests/                        # Node 24 unit, adversarial security, MCP E2E, parity & Playwright audits
 ├── .github/workflows/ci.yml      # Cross-platform Linux + Windows Node 24 CI
 ├── WINTER_CHALLENGE_SUBMISSION.md

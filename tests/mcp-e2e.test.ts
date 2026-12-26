@@ -97,7 +97,7 @@ describe('AnchorPulse Native stdio MCP Server E2E (Real Subprocess)', () => {
       });
       const initResult = init.result as Record<string, unknown>;
       assert.equal(initResult.protocolVersion, '2024-11-05');
-      assert.deepEqual(initResult.serverInfo, { name: 'anchorpulse-mcp', version: '1.0.0' });
+      assert.deepEqual(initResult.serverInfo, { name: 'anchorpulse-mcp', version: '1.1.0' });
 
       client.notify('notifications/initialized');
       const ping = await client.request(2, 'ping');
@@ -121,13 +121,15 @@ describe('AnchorPulse Native stdio MCP Server E2E (Real Subprocess)', () => {
       );
       assert.equal(inspectData.name, 'treasury_vault');
       assert.equal(inspectData.summary.discriminatorMismatches, 0);
+      assert.equal(inspectData.accounts[0].rentExemptLamports, 1_287_600);
+      assert.equal(inspectData.instructions[0].discriminatorHex, '30bfa32c47813fa4');
 
-      // 4. Tool 2: diff_idl (SARIF 2.1.0 format)
+      // 4. Tool 2: diff_idl (Token-2022 Staking Pool v1 -> v2 in SARIF 2.1.0 format)
       const diffResp = await client.request(5, 'tools/call', {
         name: 'diff_idl',
         arguments: {
-          basePath: 'fixtures/vault-secure/vault_secure.idl.json',
-          targetPath: 'fixtures/vault-vulnerable/vault_vulnerable.idl.json',
+          basePath: 'fixtures/token2022-staking/staking_pool_v1.idl.json',
+          targetPath: 'fixtures/token2022-staking/staking_pool_v2_upgrade.idl.json',
           format: 'sarif',
         },
       });
@@ -136,6 +138,7 @@ describe('AnchorPulse Native stdio MCP Server E2E (Real Subprocess)', () => {
       );
       assert.equal(diffSarif.version, '2.1.0');
       assert.ok(diffSarif.runs[0].results.some((r: { ruleId: string }) => r.ruleId === 'AP-DIFF-005'));
+      assert.ok(diffSarif.runs[0].results.some((r: { ruleId: string }) => r.ruleId === 'AP-DIFF-009'));
 
       // 5. Tool 3: scan_anchor_security
       const scanResp = await client.request(6, 'tools/call', {

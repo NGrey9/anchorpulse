@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { scanAnchorSecurity } from '../src/core/security-scanner.ts';
+import { securityReportToSarif } from '../src/core/sarif.ts';
+import {
+  formatSecurityMarkdown,
+  generateAutoFixPreview,
+  scanAnchorSecurity,
+  SECURITY_RULE_CWE,
+} from '../src/core/security-scanner.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const secureRust = readFileSync(join(ROOT, 'fixtures/vault-secure/vault_secure.rs'), 'utf8');
@@ -54,7 +60,53 @@ describe('Anchor Security Pre-Flight Scanner — Reference Fixtures', () => {
     for (const f of report.findings) {
       assert.ok(f.line > 0, `Finding ${f.ruleId} must report positive line number`);
       assert.ok(f.fixExample.length > 0, `Finding ${f.ruleId} must include concrete Rust fix`);
+      assert.equal(f.cwe, SECURITY_RULE_CWE[f.ruleId], `Finding ${f.ruleId} CWE must match canonical catalog`);
     }
+  });
+
+  it('maintains 100% CWE parity across all 8 rules, SARIF 2.1.0 tags, and Markdown audit output', () => {
+    const report = scanAnchorSecurity({
+      rustSource: vulnRust,
+      rustFile: 'fixtures/vault-vulnerable/vault_vulnerable.rs',
+      idl: vulnIdl,
+      idlFile: 'fixtures/vault-vulnerable/vault_vulnerable.idl.json',
+    });
+    const sarif = securityReportToSarif(report);
+    const sarifRuleMap = new Map(sarif.runs[0]!.tool.driver.rules.map((r) => [r.id, r]));
+    const markdown = formatSecurityMarkdown(report);
+
+    for (const [ruleId, expectedCwe] of Object.entries(SECURITY_RULE_CWE)) {
+      const ruleFindings = report.findings.filter((f) => f.ruleId === ruleId);
+      assert.ok(ruleFindings.length >= 1, `Expected at least one finding for ${ruleId}`);
+      for (const f of ruleFindings) {
+        assert.equal(f.cwe, expectedCwe);
+      }
+      const sarifRule = sarifRuleMap.get(ruleId);
+      assert.ok(sarifRule, `Missing SARIF rule ${ruleId}`);
+      assert.ok(sarifRule.properties.tags.includes(expectedCwe), `SARIF ${ruleId} missing ${expectedCwe}`);
+      assert.ok(markdown.includes(expectedCwe), `Markdown audit report missing ${expectedCwe}`);
+    }
+  });
+
+  it('1-Click Auto-Fix Preview patches all 8 vulnerable rules so re-scan passes with 0 findings', () => {
+    const beforeReport = scanAnchorSecurity({
+      rustSource: vulnRust,
+      rustFile: 'fixtures/vault-vulnerable/vault_vulnerable.rs',
+    });
+    assert.equal(beforeReport.passed, false);
+    assert.equal(new Set(beforeReport.findings.map((f) => f.ruleId)).size, 8);
+
+    const preview = generateAutoFixPreview(vulnRust, beforeReport);
+    assert.equal(preview.appliedRuleIds.length, 8);
+    assert.ok(preview.changedLines >= 8);
+
+    const afterReport = scanAnchorSecurity({
+      rustSource: preview.patchedSource,
+      rustFile: 'fixtures/vault-vulnerable/vault_vulnerable.rs',
+    });
+    assert.equal(afterReport.passed, true);
+    assert.equal(afterReport.counts.total, 0);
+    assert.equal(afterReport.riskScore, 0);
   });
 });
 

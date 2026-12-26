@@ -319,6 +319,7 @@ pub mod treasury_vault {
 
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
+
         let cpi_ctx = CpiContext::new(
             ctx.accounts.system_program.to_account_info(),
             system_program::Transfer {
@@ -327,15 +328,23 @@ pub mod treasury_vault {
             },
         );
         system_program::transfer(cpi_ctx, amount)?;
+
         let vault = &mut ctx.accounts.vault;
-        vault.balance = vault.balance.checked_add(amount).ok_or(VaultError::MathOverflow)?;
+        vault.balance = vault
+            .balance
+            .checked_add(amount)
+            .ok_or(VaultError::MathOverflow)?;
         Ok(())
     }
 
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
         let vault = &mut ctx.accounts.vault;
-        vault.balance = vault.balance.checked_sub(amount).ok_or(VaultError::InsufficientFunds)?;
+        vault.balance = vault
+            .balance
+            .checked_sub(amount)
+            .ok_or(VaultError::InsufficientFunds)?;
+
         ctx.accounts.vault.sub_lamports(amount)?;
         ctx.accounts.authority.add_lamports(amount)?;
         Ok(())
@@ -350,7 +359,13 @@ pub mod treasury_vault {
 #[derive(Accounts)]
 #[instruction(vault_id: u64)]
 pub struct InitializeVault<'info> {
-    #[account(init, payer = authority, space = 8 + 32 + 8 + 8 + 1, seeds = [b"vault", authority.key().as_ref(), &vault_id.to_le_bytes()], bump)]
+    #[account(
+        init,
+        payer = authority,
+        space = 8 + 32 + 8 + 8 + 1,
+        seeds = [b"vault", authority.key().as_ref(), &vault_id.to_le_bytes()],
+        bump
+    )]
     pub vault: Account<'info, VaultState>,
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -359,7 +374,12 @@ pub struct InitializeVault<'info> {
 
 #[derive(Accounts)]
 pub struct Deposit<'info> {
-    #[account(mut, has_one = authority, seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()], bump = vault.bump)]
+    #[account(
+        mut,
+        has_one = authority,
+        seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()],
+        bump = vault.bump
+    )]
     pub vault: Account<'info, VaultState>,
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -368,7 +388,12 @@ pub struct Deposit<'info> {
 
 #[derive(Accounts)]
 pub struct Withdraw<'info> {
-    #[account(mut, has_one = authority, seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()], bump = vault.bump)]
+    #[account(
+        mut,
+        has_one = authority,
+        seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()],
+        bump = vault.bump
+    )]
     pub vault: Account<'info, VaultState>,
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -376,12 +401,41 @@ pub struct Withdraw<'info> {
 
 #[derive(Accounts)]
 pub struct CloseVault<'info> {
-    #[account(mut, has_one = authority, close = authority, seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()], bump = vault.bump)]
+    #[account(
+        mut,
+        has_one = authority,
+        close = authority,
+        seeds = [b"vault", authority.key().as_ref(), &vault.vault_id.to_le_bytes()],
+        bump = vault.bump
+    )]
     pub vault: Account<'info, VaultState>,
     #[account(mut)]
     pub authority: Signer<'info>,
+}
+
+#[account]
+pub struct VaultState {
+    pub authority: Pubkey,
+    pub vault_id: u64,
+    pub balance: u64,
+    pub bump: u8,
+}
+
+#[error_code]
+pub enum VaultError {
+    #[msg("Amount must be greater than zero.")]
+    ZeroAmount,
+    #[msg("Arithmetic overflow detected.")]
+    MathOverflow,
+    #[msg("Insufficient vault balance.")]
+    InsufficientFunds,
+    #[msg("Vault balance must be zero before closing.")]
+    VaultNotEmpty,
 }`,
   vulnerableRust: `// SECURITY TEST FIXTURE — INTENTIONALLY VULNERABLE ANCHOR PROGRAM
+// DO NOT DEPLOY TO MAINNET OR DEVNET.
+// Demonstrates all 8 AnchorPulse static security pre-flight rules (AP-SEC-001 through AP-SEC-008).
+
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::program::invoke;
 use anchor_lang::solana_program::system_instruction;
@@ -392,6 +446,7 @@ declare_id!("Vau1tVu1n1111111111111111111111111111111111");
 pub mod treasury_vault_vulnerable {
     use super::*;
 
+    // Triggers AP-SEC-004 (init_if_needed without is_initialized guard)
     pub fn initialize_vault(ctx: Context<InitializeVault>, vault_id: u64) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
         vault.authority = ctx.accounts.authority.key();
@@ -401,28 +456,40 @@ pub mod treasury_vault_vulnerable {
         Ok(())
     }
 
+    // Triggers AP-SEC-006 (unchecked arithmetic +=)
     pub fn deposit(ctx: Context<Deposit>, amount: u128) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
         vault.balance = vault.balance + (amount as u64);
         Ok(())
     }
 
+    // Triggers AP-SEC-001 (missing Signer on authority), AP-SEC-002 (missing /// CHECK:),
+    // AP-SEC-003 (missing has_one on mutable vault), AP-SEC-006 (unchecked subtraction)
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         let vault = &mut ctx.accounts.vault;
         vault.balance = vault.balance - amount;
         Ok(())
     }
 
+    // Triggers AP-SEC-005 (unchecked invoke CPI using AccountInfo target_program without ID check)
     pub fn execute_cpi_transfer(ctx: Context<ExecuteCpiTransfer>, amount: u64) -> Result<()> {
-        let ix = system_instruction::transfer(ctx.accounts.authority.key, ctx.accounts.recipient.key, amount);
-        invoke(&ix, &[
-            ctx.accounts.authority.to_account_info(),
-            ctx.accounts.recipient.to_account_info(),
-            ctx.accounts.target_program.to_account_info(),
-        ])?;
+        let ix = system_instruction::transfer(
+            ctx.accounts.authority.key,
+            ctx.accounts.recipient.key,
+            amount,
+        );
+        invoke(
+            &ix,
+            &[
+                ctx.accounts.authority.to_account_info(),
+                ctx.accounts.recipient.to_account_info(),
+                ctx.accounts.target_program.to_account_info(),
+            ],
+        )?;
         Ok(())
     }
 
+    // Triggers AP-SEC-007 (manual lamport drain without data zeroing / CLOSED_ACCOUNT_DISCRIMINATOR)
     pub fn close_vault(ctx: Context<CloseVaultManual>) -> Result<()> {
         let vault_info = ctx.accounts.vault.to_account_info();
         let dest_info = ctx.accounts.authority.to_account_info();
@@ -432,7 +499,11 @@ pub mod treasury_vault_vulnerable {
         Ok(())
     }
 
-    pub fn claim_with_custom_bump(ctx: Context<ClaimWithCustomBump>, custom_bump: u8) -> Result<()> {
+    // Triggers AP-SEC-008 (non-canonical bump via create_program_address & user-supplied bump arg)
+    pub fn claim_with_custom_bump(
+        ctx: Context<ClaimWithCustomBump>,
+        custom_bump: u8,
+    ) -> Result<()> {
         let _derived = Pubkey::create_program_address(
             &[b"vault", ctx.accounts.authority.key.as_ref(), &[custom_bump]],
             ctx.program_id,
@@ -444,7 +515,13 @@ pub mod treasury_vault_vulnerable {
 #[derive(Accounts)]
 #[instruction(vault_id: u64)]
 pub struct InitializeVault<'info> {
-    #[account(init_if_needed, payer = authority, space = 8 + 32 + 8 + 8 + 1, seeds = [b"vault", authority.key().as_ref(), &vault_id.to_le_bytes()], bump)]
+    #[account(
+        init_if_needed,
+        payer = authority,
+        space = 8 + 32 + 8 + 8 + 1,
+        seeds = [b"vault", authority.key().as_ref(), &vault_id.to_le_bytes()],
+        bump
+    )]
     pub vault: Account<'info, VaultState>,
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -488,8 +565,421 @@ pub struct CloseVaultManual<'info> {
 #[derive(Accounts)]
 #[instruction(custom_bump: u8)]
 pub struct ClaimWithCustomBump<'info> {
-    #[account(mut, has_one = authority, seeds = [b"vault", authority.key().as_ref()], bump = custom_bump)]
+    #[account(
+        mut,
+        has_one = authority,
+        seeds = [b"vault", authority.key().as_ref()],
+        bump = custom_bump
+    )]
     pub vault: Account<'info, VaultState>,
     pub authority: Signer<'info>,
+}
+
+#[account]
+pub struct VaultState {
+    pub authority: Pubkey,
+    pub vault_id: u64,
+    pub balance: u64,
+    pub bump: u8,
+}
+
+#[error_code]
+pub enum VaultError {
+    #[msg("Amount must be greater than zero.")]
+    ZeroAmount,
+    #[msg("Insufficient vault balance.")]
+    InsufficientFunds,
+}`,
+  stakingPoolV1Idl: `{
+  "address": "StakePoo11111111111111111111111111111111111",
+  "metadata": {
+    "name": "token2022_staking_pool",
+    "version": "1.0.0",
+    "spec": "0.1.0",
+    "description": "Hardened Solana Token-2022 Staking Pool reference IDL (v1.0.0) for AnchorPulse Ecosystem Preset Library."
+  },
+  "instructions": [
+    {
+      "name": "initialize_pool",
+      "docs": ["Initialize a Token-2022 staking pool PDA and dedicated stake vault PDA."],
+      "discriminator": [95, 180, 10, 172, 84, 174, 232, 40],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "mint" },
+        {
+          "name": "stake_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "pool" }
+            ]
+          }
+        },
+        { "name": "admin", "writable": true, "signer": true },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "reward_bps", "type": "u16" },
+        { "name": "transfer_fee_bps", "type": "u16" }
+      ]
+    },
+    {
+      "name": "stake_tokens",
+      "docs": ["Stake Token-2022 tokens via checked_transfer with transfer-fee accounting."],
+      "discriminator": [136, 126, 91, 162, 40, 131, 13, 127],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "unstake_tokens",
+      "docs": ["Unstake Token-2022 tokens back to staker ATA using canonical PDA signer seeds."],
+      "discriminator": [58, 119, 215, 143, 203, 223, 32, 86],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "update_reward_rate",
+      "docs": ["Update staking pool reward APR basis points (admin signer required)."],
+      "discriminator": [105, 157, 0, 185, 21, 144, 163, 159],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "pool.mint", "account": "StakePool" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "admin", "signer": true, "relations": ["pool"] }
+      ],
+      "args": [{ "name": "new_bps", "type": "u16" }]
+    }
+  ],
+  "accounts": [
+    { "name": "StakePool", "discriminator": [121, 34, 206, 21, 79, 127, 255, 28] },
+    { "name": "UserStakePosition", "discriminator": [123, 46, 248, 17, 240, 135, 201, 17] }
+  ],
+  "events": [
+    { "name": "StakeEvent", "discriminator": [226, 134, 188, 173, 19, 33, 75, 175] }
+  ],
+  "errors": [
+    { "code": 6000, "name": "InvalidRewardBps", "msg": "Reward basis points exceed maximum cap." },
+    { "code": 6001, "name": "InsufficientStake", "msg": "Staked balance is insufficient for withdrawal." },
+    { "code": 6002, "name": "UnauthorizedAdmin", "msg": "Signer does not match pool admin." }
+  ],
+  "types": [
+    {
+      "name": "StakePool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "admin", "type": "pubkey" },
+          { "name": "mint", "type": "pubkey" },
+          { "name": "total_staked", "type": "u64" },
+          { "name": "reward_bps", "type": "u16" },
+          { "name": "transfer_fee_bps", "type": "u16" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "UserStakePosition",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "owner", "type": "pubkey" },
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staked_amount", "type": "u64" },
+          { "name": "reward_debt", "type": "u128" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "StakeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staker", "type": "pubkey" },
+          { "name": "amount", "type": "u64" }
+        ]
+      }
+    }
+  ]
+}`,
+  stakingPoolV2Idl: `{
+  "address": "StakePoo11111111111111111111111111111111111",
+  "metadata": {
+    "name": "token2022_staking_pool",
+    "version": "2.0.0-rc1",
+    "spec": "0.1.0",
+    "description": "Candidate v2.0.0 Token-2022 Staking Pool upgrade introducing CRITICAL signer drop, PDA seed schema shift, and breaking layout mutation."
+  },
+  "instructions": [
+    {
+      "name": "initialize_pool",
+      "docs": ["Initialize a Token-2022 staking pool PDA with shifted v2 seed prefix."],
+      "discriminator": [95, 180, 10, 172, 84, 174, 232, 40],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108, 95, 118, 50] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "mint" },
+        {
+          "name": "stake_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "pool" }
+            ]
+          }
+        },
+        { "name": "admin", "writable": true, "signer": true },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "reward_bps", "type": "u16" },
+        { "name": "transfer_fee_bps", "type": "u16" }
+      ]
+    },
+    {
+      "name": "stake_tokens",
+      "docs": ["Stake Token-2022 tokens into shifted v2 pool PDA."],
+      "discriminator": [136, 126, 91, 162, 40, 131, 13, 127],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108, 95, 118, 50] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "unstake_tokens",
+      "docs": ["Unstake Token-2022 tokens back to staker ATA."],
+      "discriminator": [58, 119, 215, 143, 203, 223, 32, 86],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "update_reward_rate",
+      "docs": ["REGRESSION: admin signer requirement accidentally dropped in v2 candidate!"],
+      "discriminator": [105, 157, 0, 185, 21, 144, 163, 159],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "pool.mint", "account": "StakePool" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "admin", "signer": false, "relations": ["pool"] }
+      ],
+      "args": [{ "name": "new_bps", "type": "u64" }]
+    },
+    {
+      "name": "claim_transfer_fee",
+      "docs": ["Withdraw withheld Token-2022 transfer fees to treasury authority."],
+      "discriminator": [142, 160, 23, 119, 64, 146, 37, 39],
+      "accounts": [
+        { "name": "pool", "writable": true },
+        { "name": "mint", "writable": true },
+        { "name": "treasury_ata", "writable": true },
+        { "name": "admin", "signer": true },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    { "name": "StakePool", "discriminator": [121, 34, 206, 21, 79, 127, 255, 28] },
+    { "name": "UserStakePosition", "discriminator": [123, 46, 248, 17, 240, 135, 201, 17] }
+  ],
+  "events": [
+    { "name": "StakeEvent", "discriminator": [226, 134, 188, 173, 19, 33, 75, 175] }
+  ],
+  "errors": [
+    { "code": 6000, "name": "InvalidRewardBps", "msg": "Reward basis points exceed maximum cap." },
+    { "code": 6001, "name": "InsufficientStake", "msg": "Staked balance is insufficient for withdrawal." },
+    { "code": 6002, "name": "UnauthorizedAdmin", "msg": "Signer does not match pool admin." }
+  ],
+  "types": [
+    {
+      "name": "StakePool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "admin", "type": "pubkey" },
+          { "name": "mint", "type": "pubkey" },
+          { "name": "total_staked", "type": "u64" },
+          { "name": "reward_bps", "type": "u16" },
+          { "name": "transfer_fee_bps", "type": "u16" },
+          { "name": "lockup_seconds", "type": "i64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "UserStakePosition",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "owner", "type": "pubkey" },
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staked_amount", "type": "u64" },
+          { "name": "reward_debt", "type": "u128" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "StakeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staker", "type": "pubkey" },
+          { "name": "amount", "type": "u64" }
+        ]
+      }
+    }
+  ]
 }`,
 };

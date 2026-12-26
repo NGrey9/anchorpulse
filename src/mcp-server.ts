@@ -30,7 +30,7 @@ interface JsonRpcResponse {
 
 const SERVER_INFO = {
   name: 'anchorpulse-mcp',
-  version: '1.0.0',
+  version: '1.1.0',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';

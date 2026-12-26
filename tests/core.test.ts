@@ -8,7 +8,9 @@ import {
   base58Decode,
   base58Encode,
   decodePubkey,
+  estimateRentExemptLamports,
   findProgramAddress,
+  formatLamportsAsSol,
   isOnEd25519Curve,
   isValidPubkey,
 } from '../src/core/crypto-solana.ts';
@@ -30,6 +32,14 @@ const vulnIdlRaw = readFileSync(
 );
 const vulnRustRaw = readFileSync(
   join(ROOT, 'fixtures/vault-vulnerable/vault_vulnerable.rs'),
+  'utf8',
+);
+const stakingV1Raw = readFileSync(
+  join(ROOT, 'fixtures/token2022-staking/staking_pool_v1.idl.json'),
+  'utf8',
+);
+const stakingV2Raw = readFileSync(
+  join(ROOT, 'fixtures/token2022-staking/staking_pool_v2_upgrade.idl.json'),
   'utf8',
 );
 
@@ -105,10 +115,22 @@ describe('Solana Cryptographic Primitives & Canonical PDA Derivation', () => {
     assert.deepEqual(anchorDiscriminator('global', 'initializeVault'), [48, 191, 163, 44, 71, 129, 63, 164]);
     assert.deepEqual(anchorDiscriminator('account', 'VaultState'), [228, 196, 82, 165, 98, 210, 235, 152]);
   });
+
+  it('computes exact Solana runtime rent-exempt lamports for standard & VaultState account sizes', () => {
+    assert.equal(estimateRentExemptLamports(0), 890_880);
+    assert.equal(formatLamportsAsSol(890_880), '0.00089088 SOL');
+    assert.equal(estimateRentExemptLamports(57), 1_287_600); // VaultState = 57 B
+    assert.equal(formatLamportsAsSol(1_287_600), '0.00128760 SOL');
+    assert.equal(estimateRentExemptLamports(82), 1_461_600); // SPL Mint = 82 B
+    assert.equal(estimateRentExemptLamports(165), 2_039_280); // SPL Token Account = 165 B
+    assert.equal(estimateRentExemptLamports(85), 1_482_480); // StakePool = 85 B
+    assert.equal(estimateRentExemptLamports(97), 1_566_000); // UserStakePosition = 97 B
+    assert.throws(() => estimateRentExemptLamports(-1));
+  });
 });
 
 describe('Anchor IDL Parser (v0.30+ and Legacy)', () => {
-  it('parses Anchor v0.30+ secure vault IDL with 0 discriminator mismatches and 57-byte VaultState', () => {
+  it('parses Anchor v0.30+ secure vault IDL with 0 discriminator mismatches, Account-Matrix INIT flags, and 57-byte VaultState rent', () => {
     const parsed = parseAnchorIdl(secureIdlRaw);
     assert.equal(parsed.format, 'anchor-v0.30+');
     assert.equal(parsed.name, 'treasury_vault');
@@ -117,7 +139,17 @@ describe('Anchor IDL Parser (v0.30+ and Legacy)', () => {
     assert.equal(parsed.summary.signerAccountRefs, 4);
     assert.equal(parsed.summary.pdaAccountRefs, 4);
     assert.equal(parsed.summary.discriminatorMismatches, 0);
+    assert.equal(parsed.instructions[0]?.discriminatorPreimage, 'global:initialize_vault');
+    assert.equal(parsed.instructions[0]?.discriminatorHex, '30bfa32c47813fa4');
+    assert.equal(parsed.instructions[0]?.accounts[0]?.isInit, true);
+    assert.equal(parsed.instructions[0]?.accounts[1]?.isInit, false);
+    assert.equal(parsed.instructions[1]?.accounts[0]?.isInit, false);
     assert.equal(parsed.accounts[0]?.estimatedBytes, 57); // 8 + 32 + 8 + 8 + 1
+    assert.equal(parsed.accounts[0]?.rentExemptLamports, 1_287_600);
+    assert.equal(parsed.accounts[0]?.rentExemptSol, '0.00128760 SOL');
+    assert.equal(parsed.accounts[0]?.layoutOffsets.length, 5);
+    assert.equal(parsed.accounts[0]?.layoutOffsets[0]?.name, '[discriminator]');
+    assert.equal(parsed.accounts[0]?.layoutOffsets[4]?.offset, 56);
   });
 
   it('parses Legacy v0.29 IDL and normalizes camelCase names + publicKey -> pubkey', () => {
@@ -190,6 +222,28 @@ describe('Anchor IDL Diff Engine & SARIF 2.1.0 Output', () => {
     assert.ok(rules.has('AP-DIFF-008'));
   });
 
+  it('parses Token-2022 Staking Pool v1 IDL cleanly and flags CRITICAL signer drop + PDA seed shift on v2 upgrade diff', () => {
+    const parsedV1 = parseAnchorIdl(stakingV1Raw);
+    assert.equal(parsedV1.summary.discriminatorMismatches, 0);
+    assert.equal(parsedV1.accounts[0]?.name, 'StakePool');
+    assert.equal(parsedV1.accounts[0]?.estimatedBytes, 85);
+    assert.equal(parsedV1.accounts[0]?.rentExemptLamports, 1_482_480);
+    assert.equal(parsedV1.accounts[1]?.name, 'UserStakePosition');
+    assert.equal(parsedV1.accounts[1]?.estimatedBytes, 97);
+    assert.equal(parsedV1.accounts[1]?.rentExemptLamports, 1_566_000);
+
+    const diff = diffAnchorIdls(stakingV1Raw, stakingV2Raw);
+    assert.equal(diff.hasBreakingChanges, true);
+    assert.equal(diff.hasSecurityRegressions, true);
+    assert.equal(diff.counts.critical, 1);
+    const rules = new Set(diff.changes.map((c) => c.ruleId));
+    assert.ok(rules.has('AP-DIFF-005'), 'Must catch CRITICAL signer drop on update_reward_rate.admin');
+    assert.ok(rules.has('AP-DIFF-009'), 'Must catch PDA seed shift stake_pool -> stake_pool_v2');
+    assert.ok(rules.has('AP-DIFF-008'), 'Must catch StakePool Borsh layout change 85B -> 93B');
+    assert.ok(rules.has('AP-DIFF-007'), 'Must catch update_reward_rate arg widening u16 -> u64');
+    assert.ok(rules.has('AP-DIFF-011'), 'Must record non-breaking claim_transfer_fee addition');
+  });
+
   it('emits valid SARIF 2.1.0 from security scan reports', () => {
     const scan = scanAnchorSecurity({
       rustSource: vulnRustRaw,
@@ -199,6 +253,7 @@ describe('Anchor IDL Diff Engine & SARIF 2.1.0 Output', () => {
     });
     const sarif = securityReportToSarif(scan);
     assert.equal(sarif.version, '2.1.0');
+    assert.equal(sarif.runs[0]?.tool.driver.version, '1.1.0');
     assert.equal(sarif.$schema, 'https://json.schemastore.org/sarif-2.1.0.json');
     assert.ok((sarif.runs[0]?.tool.driver.rules.length ?? 0) >= 8);
     assert.equal(sarif.runs[0]?.results.length, scan.findings.length);

@@ -250,11 +250,42 @@ function discriminatorsEqual(a, b) {
   return true;
 }
 
-function bytesToHex(bytes) {
+export function bytesToHex(bytes) {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+export const SOLANA_ACCOUNT_STORAGE_OVERHEAD = 128;
+export const SOLANA_LAMPORTS_PER_BYTE_YEAR = 3480;
+export const SOLANA_RENT_EXEMPTION_YEARS = 2;
+export const SOLANA_LAMPORTS_PER_SOL = 1_000_000_000;
+
+export function estimateRentExemptLamports(dataBytes) {
+  if (!Number.isFinite(dataBytes) || dataBytes < 0) {
+    throw new Error(`Invalid Solana account data size: ${String(dataBytes)}`);
+  }
+  return (
+    (SOLANA_ACCOUNT_STORAGE_OVERHEAD + Math.ceil(dataBytes)) *
+    SOLANA_LAMPORTS_PER_BYTE_YEAR *
+    SOLANA_RENT_EXEMPTION_YEARS
+  );
+}
+
+export function formatLamportsAsSol(lamports) {
+  return `${(lamports / SOLANA_LAMPORTS_PER_SOL).toFixed(8)} SOL`;
+}
+
+export const SECURITY_RULE_CWE = Object.freeze({
+  'AP-SEC-001': 'CWE-862',
+  'AP-SEC-002': 'CWE-20',
+  'AP-SEC-003': 'CWE-285',
+  'AP-SEC-004': 'CWE-665',
+  'AP-SEC-005': 'CWE-94',
+  'AP-SEC-006': 'CWE-190',
+  'AP-SEC-007': 'CWE-672',
+  'AP-SEC-008': 'CWE-345',
+});
 
 const PRIMITIVE_SIZES = {
   bool: 1, u8: 1, i8: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4,
@@ -365,22 +396,32 @@ function normalizePda(raw) {
   };
 }
 
-function flattenAccounts(rawAccounts, prefix = '') {
+function flattenAccounts(rawAccounts, prefix = '', isInitInstruction = false) {
   const out = [];
-  for (const item of rawAccounts) {
+  for (let i = 0; i < rawAccounts.length; i++) {
+    const item = rawAccounts[i];
     if (!isRecord(item)) continue;
     const name = typeof item.name === 'string' ? item.name : 'unnamed_account';
     if (Array.isArray(item.accounts)) {
-      out.push(...flattenAccounts(item.accounts, prefix ? `${prefix}.${name}` : name));
+      out.push(...flattenAccounts(item.accounts, prefix ? `${prefix}.${name}` : name, isInitInstruction));
       continue;
     }
+    const writable = Boolean(typeof item.writable === 'boolean' ? item.writable : item.isMut);
+    const signer = Boolean(typeof item.signer === 'boolean' ? item.signer : item.isSigner);
+    const optional = Boolean(typeof item.optional === 'boolean' ? item.optional : item.isOptional);
+    const address = typeof item.address === 'string' ? item.address : undefined;
+    const pda = normalizePda(item.pda);
+    const isInit =
+      item.init === true ||
+      (isInitInstruction && writable && !signer && !address && (Boolean(pda) || (prefix === '' && i === 0)));
     out.push({
       name: prefix ? `${prefix}.${name}` : name,
-      writable: Boolean(typeof item.writable === 'boolean' ? item.writable : item.isMut),
-      signer: Boolean(typeof item.signer === 'boolean' ? item.signer : item.isSigner),
-      optional: Boolean(typeof item.optional === 'boolean' ? item.optional : item.isOptional),
-      address: typeof item.address === 'string' ? item.address : undefined,
-      pda: normalizePda(item.pda),
+      writable,
+      signer,
+      optional,
+      isInit,
+      address,
+      pda,
       relations: Array.isArray(item.relations) ? item.relations.filter((x) => typeof x === 'string') : [],
       docs: Array.isArray(item.docs) ? item.docs.filter((x) => typeof x === 'string') : [],
       groupPath: prefix || undefined,
@@ -472,8 +513,10 @@ export function parseAnchorIdl(input) {
   for (const item of raw.instructions) {
     if (!isRecord(item) || typeof item.name !== 'string') continue;
     const canonicalName = toSnakeCase(item.name);
+    const discriminatorPreimage = `global:${canonicalName}`;
     const expectedDiscriminator = anchorDiscriminator('global', canonicalName);
     const declaredDiscriminator = asNumberArray(item.discriminator);
+    const activeDiscriminator = declaredDiscriminator ?? expectedDiscriminator;
     const discriminatorValid = declaredDiscriminator === null ? true : discriminatorsEqual(declaredDiscriminator, expectedDiscriminator);
     if (!discriminatorValid) {
       discriminatorMismatches++;
@@ -483,7 +526,8 @@ export function parseAnchorIdl(input) {
         message: `Instruction "${item.name}" declared discriminator [${declaredDiscriminator.join(',')}] differs from canonical SHA-256("global:${canonicalName}") [${expectedDiscriminator.join(',')}].`,
       });
     }
-    const accounts = Array.isArray(item.accounts) ? flattenAccounts(item.accounts) : [];
+    const isInitIx = /^(init|initialize|create)(_|$)/i.test(canonicalName);
+    const accounts = Array.isArray(item.accounts) ? flattenAccounts(item.accounts, '', isInitIx) : [];
     for (const acc of accounts) {
       if (acc.signer) signerAccountRefs++;
       if (acc.pda) pdaAccountRefs++;
@@ -498,8 +542,11 @@ export function parseAnchorIdl(input) {
     instructions.push({
       name: item.name,
       canonicalName,
+      discriminatorPreimage,
       declaredDiscriminator,
       expectedDiscriminator,
+      discriminatorHex: bytesToHex(activeDiscriminator),
+      expectedDiscriminatorHex: bytesToHex(expectedDiscriminator),
       discriminatorValid,
       accounts,
       args: normalizeFields(item.args, typeMap),
@@ -510,8 +557,10 @@ export function parseAnchorIdl(input) {
   const accounts = [];
   for (const acc of Array.isArray(raw.accounts) ? raw.accounts : []) {
     if (!isRecord(acc) || typeof acc.name !== 'string') continue;
+    const discriminatorPreimage = `account:${acc.name}`;
     const expectedDiscriminator = anchorDiscriminator('account', acc.name);
     const declaredDiscriminator = asNumberArray(acc.discriminator);
+    const activeDiscriminator = declaredDiscriminator ?? expectedDiscriminator;
     const discriminatorValid = declaredDiscriminator === null ? true : discriminatorsEqual(declaredDiscriminator, expectedDiscriminator);
     if (!discriminatorValid) {
       discriminatorMismatches++;
@@ -527,19 +576,36 @@ export function parseAnchorIdl(input) {
       if (m && isRecord(m.type) && Array.isArray(m.type.fields)) rawFields = m.type.fields;
     }
     const fields = normalizeFields(rawFields, typeMap);
+    const layoutOffsets = [{ name: '[discriminator]', type: '[u8; 8]', offset: 0, bytes: 8 }];
     let hasDynamicFields = false;
     let bodyBytes = 0;
+    let cursor = 8;
     for (const f of fields) {
-      if (f.fixedBytes === null) hasDynamicFields = true;
-      else bodyBytes += f.fixedBytes;
+      layoutOffsets.push({ name: f.name, type: f.type, offset: cursor, bytes: f.fixedBytes });
+      if (f.fixedBytes === null) {
+        hasDynamicFields = true;
+        cursor = null;
+      } else {
+        bodyBytes += f.fixedBytes;
+        if (cursor !== null) cursor += f.fixedBytes;
+      }
     }
+    const estimatedBytes = hasDynamicFields ? null : 8 + bodyBytes;
+    const rentExemptLamports = estimatedBytes !== null ? estimateRentExemptLamports(estimatedBytes) : null;
+    const rentExemptSol = rentExemptLamports !== null ? formatLamportsAsSol(rentExemptLamports) : null;
     accounts.push({
       name: acc.name,
+      discriminatorPreimage,
       declaredDiscriminator,
       expectedDiscriminator,
+      discriminatorHex: bytesToHex(activeDiscriminator),
+      expectedDiscriminatorHex: bytesToHex(expectedDiscriminator),
       discriminatorValid,
       fields,
-      estimatedBytes: hasDynamicFields ? null : 8 + bodyBytes,
+      layoutOffsets,
+      estimatedBytes,
+      rentExemptLamports,
+      rentExemptSol,
       hasDynamicFields,
     });
   }
@@ -838,6 +904,48 @@ export function diffAnchorIdls(baseInput, targetInput) {
   };
 }
 
+function unwrapParens(expr) {
+  const t = String(expr).trim();
+  if (t.startsWith('(') && t.endsWith(')')) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '(') depth++;
+      else if (t[i] === ')') depth--;
+      if (depth === 0 && i < t.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (wrapsWhole) return t.slice(1, -1).trim();
+  }
+  return t;
+}
+
+function buildCheckedArithmeticFix(rawLine, errEnum) {
+  const trimmed = String(rawLine).trim();
+  const compoundMatch = trimmed.match(/^(.+?)\s*(\+=|-=|\*=)\s*([^;]+?);$/);
+  if (compoundMatch) {
+    const lhs = compoundMatch[1].trim();
+    const op = compoundMatch[2];
+    const rhs = unwrapParens(compoundMatch[3]);
+    const fn = op === '+=' ? 'checked_add' : op === '-=' ? 'checked_sub' : 'checked_mul';
+    const errVariant = op === '-=' && errEnum === 'VaultError' ? 'InsufficientFunds' : 'MathOverflow';
+    return `${lhs} = ${lhs}.${fn}(${rhs}).ok_or(${errEnum}::${errVariant})?;`;
+  }
+  const binaryMatch = trimmed.match(/^(.+?=\s*)([^;]+?)\s+([+\-*])\s+([^;]+?);$/);
+  if (binaryMatch) {
+    const prefix = binaryMatch[1];
+    const left = binaryMatch[2].trim();
+    const op = binaryMatch[3];
+    const right = unwrapParens(binaryMatch[4]);
+    const fn = op === '+' ? 'checked_add' : op === '-' ? 'checked_sub' : 'checked_mul';
+    const errVariant = op === '-' && errEnum === 'VaultError' ? 'InsufficientFunds' : 'MathOverflow';
+    return `${prefix}${left}.${fn}(${right}).ok_or(${errEnum}::${errVariant})?;`;
+  }
+  return `vault.balance = vault.balance.checked_sub(amount).ok_or(${errEnum}::InsufficientFunds)?;`;
+}
+
 // --- 8-Rule Security Scanner ---
 const PRIVILEGED_NAME_RE = /^(authority|admin|owner|payer|governance|operator|withdrawer|updater|multisig|manager|controller|signer)$|(_authority|_admin|_owner|_signer|_operator)$/i;
 const FINANCIAL_IDENT_RE = /\b(amount|balance|lamports|vault|fee|reward|shares|supply|deposit|withdraw|total|debt|collateral|stake|price|payout|minted|burned|principal|interest|treasury)\b/i;
@@ -1014,10 +1122,10 @@ export function scanAnchorSecurity(options = {}) {
       if (isUnchecked(field.typeExpr) && !field.checkComments.some((c) => c.length >= 8)) {
         findings.push({
           ruleId: 'AP-SEC-002', title: 'Unchecked AccountInfo Missing Safety Justification (/// CHECK:)', severity: 'HIGH',
-          cwe: 'CWE-20', source: 'rust', file: rustFile, line: field.line, column: field.column,
+          cwe: SECURITY_RULE_CWE['AP-SEC-002'], source: 'rust', file: rustFile, line: field.line, column: field.column,
           symbol: `${st.name}.${field.name}`, snippet: field.rawLine,
           message: `Unchecked account "${field.name}" (${field.typeExpr}) in "${st.name}" lacks a descriptive "/// CHECK: <reason>" safety comment and type safety.`,
-          remediation: 'Prefer strongly typed Account<\'info, T>, Signer<\'info>, SystemAccount<\'info>, or Program<\'info, P>.',
+          remediation: 'Prefer strongly typed Account<\'info, T>, Signer<\'info>, SystemAccount<\'info>, or Program<\'info, P>. If AccountInfo is strictly required, add explicit runtime validation plus a descriptive "/// CHECK:" doc comment.',
           fixExample: `/// CHECK: Verified against expected program ID via address constraint\n#[account(address = EXPECTED_ID)]\npub ${field.name}: UncheckedAccount<'info>,`,
         });
       }
@@ -1034,23 +1142,24 @@ export function scanAnchorSecurity(options = {}) {
           const authName = privFields[0].name;
           findings.push({
             ruleId: 'AP-SEC-003', title: 'Missing Ownership / Authority Relationship Check (has_one)', severity: 'HIGH',
-            cwe: 'CWE-285', source: 'rust', file: rustFile, line: field.line, column: field.column,
+            cwe: SECURITY_RULE_CWE['AP-SEC-003'], source: 'rust', file: rustFile, line: field.line, column: field.column,
             symbol: `${st.name}.${field.name}`, snippet: `${attrs} ${field.rawLine}`.trim(),
             message: `Mutable state account "${field.name}" in "${st.name}" is modified alongside "${authName}" without has_one = ${authName}, authority-bound PDA seeds, or an explicit ownership constraint.`,
-            remediation: `Bind "${field.name}" to "${authName}" using #[account(mut, has_one = ${authName})].`,
+            remediation: `Bind "${field.name}" to "${authName}" using #[account(mut, has_one = ${authName})] (or authority-derived PDA seeds) so an attacker cannot substitute another user's state account.`,
             fixExample: `#[account(mut, has_one = ${authName})]\npub ${field.name}: ${field.typeExpr},`,
           });
         }
       }
 
       if (/\binit_if_needed\b/.test(attrs) && !/\bis_initialized\b/.test(linkedBody)) {
+        const fixedAttrs = attrs.replace(/\binit_if_needed\b/g, 'init');
         findings.push({
           ruleId: 'AP-SEC-004', title: 'Re-Initialization Risk via init_if_needed Without Initialization Guard', severity: 'HIGH',
-          cwe: 'CWE-665', source: 'rust', file: rustFile, line: field.line, column: field.column,
+          cwe: SECURITY_RULE_CWE['AP-SEC-004'], source: 'rust', file: rustFile, line: field.line, column: field.column,
           symbol: `${st.name}.${field.name}`, snippet: `${attrs} ${field.rawLine}`.trim(),
-          message: `Account "${field.name}" in "${st.name}" uses #[account(init_if_needed, ...)] without an explicit "is_initialized" check in the handler.`,
-          remediation: 'Prefer separate #[account(init, ...)] and update instructions, or guard writes with an is_initialized boolean.',
-          fixExample: `#[account(init, payer = authority, space = 8 + Vault::INIT_SPACE, seeds = [b"vault", authority.key().as_ref()], bump)]\npub ${field.name}: ${field.typeExpr},`,
+          message: `Account "${field.name}" in "${st.name}" uses #[account(init_if_needed, ...)] without an explicit "is_initialized" check in the handler. Attackers can re-run initialization logic and overwrite authority or state.`,
+          remediation: 'Prefer separate #[account(init, ...)] and update instructions. If init_if_needed is strictly required, guard state writes behind a persisted boolean is_initialized flag.',
+          fixExample: `${fixedAttrs || '#[account(init, payer = authority, space = 8 + Vault::INIT_SPACE, seeds = [b"vault", authority.key().as_ref()], bump)]'}\npub ${field.name}: ${field.typeExpr},`,
         });
       }
 
@@ -1058,10 +1167,10 @@ export function scanAnchorSecurity(options = {}) {
       if (bumpM && /\bseeds\s*=/.test(attrs) && (st.instructionArgs.includes(bumpM[1]) || /bump/i.test(bumpM[1]))) {
         findings.push({
           ruleId: 'AP-SEC-008', title: 'Non-Canonical PDA Bump Supplied by Instruction Argument', severity: 'HIGH',
-          cwe: 'CWE-345', source: 'rust', file: rustFile, line: field.line, column: field.column,
+          cwe: SECURITY_RULE_CWE['AP-SEC-008'], source: 'rust', file: rustFile, line: field.line, column: field.column,
           symbol: `${st.name}.${field.name}`, snippet: `${attrs} ${field.rawLine}`.trim(),
-          message: `PDA "${field.name}" in "${st.name}" accepts bump = "${bumpM[1]}" directly instead of deriving Anchor's canonical bump or loading a stored canonical bump.`,
-          remediation: 'Use canonical #[account(seeds = [...], bump)] on initialization and persist ctx.bumps.<account>.',
+          message: `PDA "${field.name}" in "${st.name}" accepts bump = "${bumpM[1]}" directly instead of deriving Anchor's canonical bump or loading a stored canonical bump (e.g., bump = ${field.name}.bump). Non-canonical bumps allow shadow PDAs.`,
+          remediation: 'Use canonical #[account(seeds = [...], bump)] on initialization and persist ctx.bumps.<account>, then validate with bump = <account>.bump.',
           fixExample: `#[account(seeds = [b"vault", authority.key().as_ref()], bump = ${field.name}.bump)]\npub ${field.name}: ${field.typeExpr},`,
         });
       }
@@ -1089,16 +1198,19 @@ export function scanAnchorSecurity(options = {}) {
       if (/\b(invoke|invoke_signed)\s*\(/.test(cleaned)) {
         const uncheckedProgs = (ctxStruct?.fields ?? []).filter((f) =>
           isUnchecked(f.typeExpr) && /program|cpi|token|system|target/i.test(f.name) && !/\baddress\s*=/.test(f.accountAttrs.join(' ')));
-        const hasIdCheck = /program\.key\(\)\s*==|program_id\s*==|require_keys_eq!\s*\([^)]*program/.test(fn.fullBody);
+        const hasIdCheck =
+          /program\.key\(\)\s*==|program_id\s*==|require_keys_eq!\s*\([^)]*program/.test(fn.fullBody) ||
+          uncheckedProgs.some((pf) => new RegExp(`require_keys_eq!\\s*\\([^)]*\\b${pf.name}\\b`).test(fn.fullBody));
         const onlyTyped = ctxStruct !== undefined && uncheckedProgs.length === 0 && ctxStruct.fields.some(isProgram);
         if (uncheckedProgs.length > 0 && !hasIdCheck && !onlyTyped) {
+          const progField = uncheckedProgs[0];
           findings.push({
             ruleId: 'AP-SEC-005', title: 'Arbitrary CPI Vulnerability (Unchecked Program ID in invoke/invoke_signed)', severity: 'CRITICAL',
-            cwe: 'CWE-94', source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\b(invoke|invoke_signed)\b/) + 1),
+            cwe: SECURITY_RULE_CWE['AP-SEC-005'], source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\b(invoke|invoke_signed)\b/) + 1),
             symbol: fn.name, snippet: bl.text.trim(),
-            message: `Handler "${fn.name}" executes a raw CPI via invoke/invoke_signed using unchecked account "${uncheckedProgs[0].name}" without validating its program ID.`,
-            remediation: 'Use Anchor Program<\'info, System> / Program<\'info, Token> with CpiContext::new(...), or assert require_keys_eq!(program.key(), expected::ID).',
-            fixExample: 'pub target_program: Program<\'info, System>,',
+            message: `Handler "${fn.name}" executes a raw CPI via invoke/invoke_signed using unchecked account "${progField.name}" (${progField.typeExpr}) without validating its program ID.`,
+            remediation: 'Use Anchor Program<\'info, System> / Program<\'info, Token> with CpiContext::new(...), or explicitly assert require_keys_eq!(program.key(), expected_program::ID) before invoking.',
+            fixExample: `// In Accounts struct:\npub ${progField.name}: Program<'info, System>,\n// In handler:\nsystem_program::transfer(CpiContext::new(ctx.accounts.${progField.name}.to_account_info(), ...), amount)?;`,
           });
         }
       }
@@ -1109,13 +1221,14 @@ export function scanAnchorSecurity(options = {}) {
         const hasOp = /(\+=|-=|\*=|(?<![=!<>+\-*/])\s[+\-*]\s(?!=))/.test(noArrows);
         const hasSafe = /\b(checked_add|checked_sub|checked_mul|checked_div|saturating_add|saturating_sub|saturating_mul)\b/.test(noArrows);
         if (hasOp && !hasSafe && FINANCIAL_IDENT_RE.test(noArrows)) {
+          const errEnum = /\bVaultError\b/.test(rustSource) ? 'VaultError' : 'ErrorCode';
           findings.push({
             ruleId: 'AP-SEC-006', title: 'Unchecked Arithmetic on Financial / Balance Value', severity: 'HIGH',
-            cwe: 'CWE-190', source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\S/) + 1),
+            cwe: SECURITY_RULE_CWE['AP-SEC-006'], source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\S/) + 1),
             symbol: fn.name, snippet: bl.text.trim(),
-            message: `Handler "${fn.name}" performs unchecked arithmetic ("${bl.text.trim()}") on a financial/balance expression.`,
-            remediation: 'Replace +, -, *, +=, -=, *= with checked_add / checked_sub / checked_mul and enable overflow-checks = true.',
-            fixExample: 'vault.balance = vault.balance.checked_sub(amount).ok_or(VaultError::InsufficientFunds)?;',
+            message: `Handler "${fn.name}" performs unchecked arithmetic ("${bl.text.trim()}") on a financial/balance expression. In Rust release builds without overflow-checks = true, integers silently wrap.`,
+            remediation: 'Replace +, -, *, +=, -=, *= with checked_add / checked_sub / checked_mul returning a custom Anchor error (e.g., MathOverflow / InsufficientFunds) and enable overflow-checks = true in Cargo.toml.',
+            fixExample: buildCheckedArithmeticFix(bl.text, errEnum),
           });
         }
       }
@@ -1128,10 +1241,10 @@ export function scanAnchorSecurity(options = {}) {
         if (!hasPoison && !hasZeroAssign) {
           findings.push({
             ruleId: 'AP-SEC-007', title: 'Account Revival Risk via Incomplete Manual Account Closure', severity: 'HIGH',
-            cwe: 'CWE-672', source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\S/) + 1),
+            cwe: SECURITY_RULE_CWE['AP-SEC-007'], source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/\S/) + 1),
             symbol: fn.name, snippet: bl.text.trim(),
-            message: `Handler "${fn.name}" manually drains lamports without zeroing account data, writing CLOSED_ACCOUNT_DISCRIMINATOR, and reassigning ownership to system_program::ID.`,
-            remediation: 'Use Anchor\'s built-in #[account(mut, has_one = authority, close = authority)] constraint.',
+            message: `Handler "${fn.name}" manually drains lamports without zeroing account data, writing CLOSED_ACCOUNT_DISCRIMINATOR, and reassigning ownership to system_program::ID. An attacker can refund rent in the same transaction to revive the account.`,
+            remediation: 'Use Anchor\'s built-in #[account(mut, has_one = authority, close = authority)] constraint, which safely transfers lamports, zeroes data, writes CLOSED_ACCOUNT_DISCRIMINATOR, and reassigns owner.',
             fixExample: '#[account(mut, has_one = authority, close = authority)]\npub vault: Account<\'info, Vault>,',
           });
         }
@@ -1140,9 +1253,9 @@ export function scanAnchorSecurity(options = {}) {
       if (/\bPubkey::create_program_address\s*\(/.test(cleaned) && !/\bfind_program_address\s*\(/.test(fn.fullBody)) {
         findings.push({
           ruleId: 'AP-SEC-008', title: 'Non-Canonical PDA Derivation via Pubkey::create_program_address', severity: 'HIGH',
-          cwe: 'CWE-345', source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/Pubkey::create_program_address/) + 1),
+          cwe: SECURITY_RULE_CWE['AP-SEC-008'], source: 'rust', file: rustFile, line: bl.lineNo, column: Math.max(1, bl.text.search(/Pubkey::create_program_address/) + 1),
           symbol: fn.name, snippet: bl.text.trim(),
-          message: `Handler "${fn.name}" calls Pubkey::create_program_address directly without verifying the canonical bump via find_program_address.`,
+          message: `Handler "${fn.name}" calls Pubkey::create_program_address directly without verifying the canonical bump via find_program_address or Anchor's bump constraint. Attackers can supply lower bumps (e.g., 254 instead of 255) to forge duplicate shadow PDAs.`,
           remediation: 'Derive the canonical PDA using Pubkey::find_program_address(...) or Anchor\'s #[account(seeds = [...], bump)] constraint.',
           fixExample: 'let (expected_pda, canonical_bump) = Pubkey::find_program_address(&[b"vault", authority.key().as_ref()], ctx.program_id);',
         });
@@ -1294,6 +1407,238 @@ export function derivePdaBlueprint(programId, seeds) {
   };
 }
 
+export function generateAutoFixPreview(rustSource, report) {
+  const originalLines = String(rustSource || '').split(/\r?\n/);
+  const lines = originalLines.slice();
+  const insertions = new Map();
+  const appliedRules = new Set();
+  const patchItems = [];
+  const convertedToSignerLines = new Set();
+  const errEnum = /\bVaultError\b/.test(rustSource) ? 'VaultError' : 'ErrorCode';
+
+  const queueBefore = (idx, snippet) => {
+    const existing = insertions.get(idx) ?? [];
+    if (!existing.includes(snippet)) {
+      existing.push(snippet);
+      insertions.set(idx, existing);
+    }
+  };
+
+  const getIndent = (line) => line.match(/^(\s*)/)?.[1] ?? '';
+  const rustFindings = (report?.findings ?? []).filter((f) => f.source === 'rust' && f.line >= 1 && f.line <= lines.length);
+
+  for (const f of rustFindings) {
+    const idx = f.line - 1;
+    const curLine = lines[idx] ?? '';
+    const indent = getIndent(curLine);
+
+    if (f.ruleId === 'AP-SEC-001') {
+      let patched = curLine;
+      if (/\b(AccountInfo|UncheckedAccount)\s*<[^>]+>/.test(curLine)) {
+        patched = curLine.replace(/\b(AccountInfo|UncheckedAccount)\s*<[^>]+>/, "Signer<'info>");
+        lines[idx] = patched;
+        convertedToSignerLines.add(idx);
+      } else {
+        queueBefore(idx, `${indent}#[account(signer)]`);
+        patched = `#[account(signer)] ${curLine.trim()}`;
+      }
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: patched.trim() });
+    } else if (f.ruleId === 'AP-SEC-002') {
+      if (convertedToSignerLines.has(idx) || /\bSigner\s*</.test(lines[idx] ?? '')) {
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: (lines[idx] ?? '').trim() });
+      } else {
+        const checkLine = `${indent}/// CHECK: Verified explicitly against expected owner and program constraints`;
+        queueBefore(idx, checkLine);
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${checkLine.trim()}\n${curLine.trim()}` });
+      }
+    } else if (f.ruleId === 'AP-SEC-003') {
+      if (/\b(try_from_slice|try_deserialize)\s*\(/.test(curLine)) {
+        const guard = `${indent}require_keys_eq!(*account.owner, ctx.program_id);`;
+        queueBefore(idx, guard);
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guard.trim()}\n${curLine.trim()}` });
+      } else {
+        const authMatch = f.fixExample.match(/has_one\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)/);
+        const authName = authMatch ? authMatch[1] : 'authority';
+        for (let k = idx - 1; k >= Math.max(0, idx - 8); k--) {
+          if (/#\[account\(/.test(lines[k])) {
+            if (!/\bhas_one\s*=/.test(lines[k])) {
+              const beforeAttr = lines[k];
+              lines[k] = lines[k].replace(/\bmut\b/, `mut, has_one = ${authName}`);
+              appliedRules.add(f.ruleId);
+              patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeAttr.trim(), after: lines[k].trim() });
+            }
+            break;
+          }
+          if (/[{};]/.test(lines[k])) break;
+        }
+      }
+    } else if (f.ruleId === 'AP-SEC-004') {
+      for (let k = idx; k >= Math.max(0, idx - 12); k--) {
+        if (/\binit_if_needed\b/.test(lines[k])) {
+          const beforeLine = lines[k];
+          lines[k] = lines[k].replace(/\binit_if_needed\b/g, 'init');
+          appliedRules.add(f.ruleId);
+          patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[k].trim() });
+          break;
+        }
+      }
+    } else if (f.ruleId === 'AP-SEC-005') {
+      const progMatch = f.message.match(/unchecked account "([a-zA-Z_][a-zA-Z0-9_]*)"/);
+      const progName = progMatch ? progMatch[1] : 'target_program';
+      const guard = `${indent}require_keys_eq!(ctx.accounts.${progName}.key(), system_program::ID);`;
+      queueBefore(idx, guard);
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guard.trim()}\n${curLine.trim()}` });
+    } else if (f.ruleId === 'AP-SEC-006') {
+      const fixedExpr = buildCheckedArithmeticFix(curLine, errEnum);
+      lines[idx] = `${indent}${fixedExpr}`;
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: fixedExpr });
+    } else if (f.ruleId === 'AP-SEC-007') {
+      const targetMatch = curLine.match(/([a-zA-Z_][a-zA-Z0-9_]*)\.(?:try_borrow_mut_lamports|sub_lamports|lamports)/);
+      const acctVar = targetMatch ? targetMatch[1] : 'vault_info';
+      const guardLines = [
+        `${indent}// Anchor-safe closure: zero data and poison discriminator against Account Revival`,
+        `${indent}let mut closed_data = ${acctVar}.try_borrow_mut_data()?;`,
+        `${indent}closed_data.fill(0);`,
+        `${indent}closed_data[..8].copy_from_slice(&anchor_lang::__private::CLOSED_ACCOUNT_DISCRIMINATOR);`,
+      ].join('\n');
+      queueBefore(idx, guardLines);
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guardLines.trim()}\n${curLine.trim()}` });
+    } else if (f.ruleId === 'AP-SEC-008') {
+      if (/\bPubkey::create_program_address\s*\(/.test(curLine)) {
+        const beforeLine = curLine;
+        lines[idx] = curLine.replace(/\bPubkey::create_program_address\s*\(/, 'Pubkey::find_program_address(');
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[idx].trim() });
+      } else {
+        const fieldName = f.symbol.split('.').pop() || 'vault';
+        for (let k = idx; k >= Math.max(0, idx - 12); k--) {
+          if (/\bbump\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\b(?!\.)/.test(lines[k])) {
+            const beforeLine = lines[k];
+            lines[k] = lines[k].replace(/\bbump\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\b(?!\.)/, `bump = ${fieldName}.bump`);
+            appliedRules.add(f.ruleId);
+            patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[k].trim() });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const rebuilt = [];
+  let changedLines = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const added = insertions.get(i);
+    if (added) {
+      for (const block of added) {
+        for (const bl of block.split('\n')) {
+          rebuilt.push(bl);
+          changedLines++;
+        }
+      }
+    }
+    if (lines[i] !== originalLines[i]) changedLines++;
+    rebuilt.push(lines[i]);
+  }
+
+  return {
+    originalSource: rustSource,
+    patchedSource: rebuilt.join('\n'),
+    appliedRuleIds: Array.from(appliedRules).sort(),
+    changedLines,
+    patchItems,
+  };
+}
+
+export function formatSecurityMarkdown(report) {
+  const lines = [];
+  lines.push('# AnchorPulse Security Pre-Flight Report');
+  lines.push('');
+  lines.push(`- **Target:** \`${report.targetFile}\``);
+  if (report.idlFile) lines.push(`- **IDL Cross-Check:** \`${report.idlFile}\``);
+  lines.push(`- **Gate Status:** ${report.passed ? 'PASS' : 'FAIL (Blocking Findings)'}`);
+  lines.push(`- **Risk Score:** ${report.riskScore}/100 (${report.rulesEvaluated} rules evaluated)`);
+  lines.push(
+    `- **Counts:** ${report.counts.critical} critical · ${report.counts.high} high · ${report.counts.medium} medium · ${report.counts.low} low`,
+  );
+  lines.push('');
+
+  if (report.findings.length === 0) {
+    lines.push('No security findings detected across all 8 AnchorPulse pre-flight rules.');
+  } else {
+    lines.push('| Severity | Rule | CWE | Location | Symbol | Issue |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    for (const f of report.findings) {
+      lines.push(
+        `| **${f.severity}** | \`${f.ruleId}\` | \`${f.cwe}\` | \`${f.file}:${f.line}\` | \`${f.symbol}\` | ${f.title} |`,
+      );
+    }
+    lines.push('');
+    lines.push('## Detailed Before/After Rust Patches');
+    for (const f of report.findings) {
+      lines.push(`### ${f.ruleId} (${f.cwe}) — ${f.title} (\`${f.file}:${f.line}\`)`);
+      lines.push(f.message);
+      lines.push('');
+      lines.push('**Vulnerable Rust (Before):**');
+      lines.push('```rust');
+      lines.push(f.snippet);
+      lines.push('```');
+      lines.push('');
+      lines.push(`**Patched Rust (After) — ${f.remediation}**`);
+      lines.push('```rust');
+      lines.push(f.fixExample);
+      lines.push('```');
+      lines.push('');
+    }
+  }
+
+  if (report.crossChecks.length > 0) {
+    lines.push('## Rust <-> IDL Cross-Checks');
+    for (const cc of report.crossChecks) {
+      lines.push(`- **[${cc.status}] ${cc.check}:** ${cc.detail}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function formatDiffMarkdown(report) {
+  const lines = [];
+  lines.push('# AnchorPulse IDL Diff Report');
+  lines.push('');
+  lines.push(`- **Base:** \`${report.baseProgram.name}\` v\`${report.baseProgram.version}\` (${report.baseProgram.format})`);
+  lines.push(`- **Target:** \`${report.targetProgram.name}\` v\`${report.targetProgram.version}\` (${report.targetProgram.format})`);
+  lines.push(
+    `- **Verdict:** ${report.hasSecurityRegressions ? 'CRITICAL SECURITY REGRESSION' : report.hasBreakingChanges ? 'BREAKING CHANGES DETECTED' : 'BACKWARD COMPATIBLE'}`,
+  );
+  lines.push(
+    `- **Summary:** ${report.counts.critical} critical · ${report.counts.breaking} breaking · ${report.counts.warn} warn · ${report.counts.nonBreaking} non-breaking`,
+  );
+  lines.push('');
+
+  if (report.changes.length === 0) {
+    lines.push('No differences detected between Base and Target IDLs.');
+    return lines.join('\n');
+  }
+
+  lines.push('| Severity | Rule | Path | Change |');
+  lines.push('| --- | --- | --- | --- |');
+  for (const c of report.changes) {
+    lines.push(`| **${c.severity}** | \`${c.ruleId}\` | \`${c.path}\` | ${c.message} |`);
+  }
+  lines.push('');
+  lines.push('## Remediation Notes');
+  for (const c of report.changes) {
+    lines.push(`- **\`${c.ruleId}\` (\`${c.path}\`):** ${c.remediation}`);
+  }
+  return lines.join('\n');
+}
+
 export function buildSarifFromSecurity(report) {
   const mapLvl = (s) => (s === 'CRITICAL' || s === 'HIGH' ? 'error' : s === 'MEDIUM' ? 'warning' : 'note');
   const rules = new Map();
@@ -1301,7 +1646,7 @@ export function buildSarifFromSecurity(report) {
     if (!rules.has(f.ruleId)) {
       rules.set(f.ruleId, {
         id: f.ruleId, name: f.title, shortDescription: { text: f.title },
-        fullDescription: { text: f.remediation }, help: { text: `${f.remediation}\n\n${f.fixExample}` },
+        fullDescription: { text: f.remediation }, help: { text: `${f.remediation}\n\nRecommended Fix:\n${f.fixExample}` },
         defaultConfiguration: { level: mapLvl(f.severity) },
         properties: { severity: f.severity, tags: ['solana', 'anchor', 'security', f.cwe] },
       });
@@ -1311,10 +1656,10 @@ export function buildSarifFromSecurity(report) {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
     runs: [{
-      tool: { driver: { name: 'AnchorPulse', version: '1.0.0', informationUri: 'https://github.com/NGrey9', rules: [...rules.values()] } },
+      tool: { driver: { name: 'AnchorPulse', version: '1.1.0', informationUri: 'https://github.com/NGrey9/anchorpulse', rules: [...rules.values()] } },
       results: report.findings.map((f) => ({
         ruleId: f.ruleId, level: mapLvl(f.severity),
-        message: { text: `[${f.severity}] ${f.message}` },
+        message: { text: `[${f.severity}] ${f.message} (${f.remediation})` },
         locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: Math.max(1, f.line), startColumn: Math.max(1, f.column) } } }],
       })),
     }],
@@ -1327,7 +1672,7 @@ export function buildSarifFromDiff(report, uri = 'target/idl/program.json') {
   for (const c of report.changes) {
     if (!rules.has(c.ruleId)) {
       rules.set(c.ruleId, {
-        id: c.ruleId, name: `IDL Diff ${c.category}`, shortDescription: { text: `Anchor IDL ${c.category} check` },
+        id: c.ruleId, name: `IDL Diff ${c.category}`, shortDescription: { text: `Anchor IDL ${c.category} compatibility check` },
         fullDescription: { text: c.remediation }, help: { text: c.remediation },
         defaultConfiguration: { level: mapLvl(c.severity) },
         properties: { severity: c.severity, tags: ['solana', 'anchor', 'idl-diff', c.category] },
@@ -1338,10 +1683,10 @@ export function buildSarifFromDiff(report, uri = 'target/idl/program.json') {
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
     runs: [{
-      tool: { driver: { name: 'AnchorPulse', version: '1.0.0', informationUri: 'https://github.com/NGrey9', rules: [...rules.values()] } },
+      tool: { driver: { name: 'AnchorPulse', version: '1.1.0', informationUri: 'https://github.com/NGrey9/anchorpulse', rules: [...rules.values()] } },
       results: report.changes.map((c) => ({
         ruleId: c.ruleId, level: mapLvl(c.severity),
-        message: { text: `[${c.severity}] ${c.path}: ${c.message}` },
+        message: { text: `[${c.severity}] ${c.path}: ${c.message} (${c.remediation})` },
         locations: [{ physicalLocation: { artifactLocation: { uri }, region: { startLine: 1, startColumn: 1 } } }],
       })),
     }],

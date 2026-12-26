@@ -52,8 +52,8 @@ export function securityReportToSarif(report: SecurityScanReport): SarifLog {
         tool: {
           driver: {
             name: 'AnchorPulse',
-            version: '1.0.0',
-            informationUri: 'https://github.com/NGrey9',
+            version: '1.1.0',
+            informationUri: 'https://github.com/NGrey9/anchorpulse',
             rules: Array.from(ruleMap.values()),
           },
         },
@@ -109,8 +109,8 @@ export function diffReportToSarif(report: IdlDiffReport, targetUri = 'target/idl
         tool: {
           driver: {
             name: 'AnchorPulse',
-            version: '1.0.0',
-            informationUri: 'https://github.com/NGrey9',
+            version: '1.1.0',
+            informationUri: 'https://github.com/NGrey9/anchorpulse',
             rules: Array.from(ruleMap.values()),
           },
         },

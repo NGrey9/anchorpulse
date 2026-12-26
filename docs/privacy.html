@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'">
-  <title>Privacy &amp; Zero-Telemetry Policy — AnchorPulse</title>
+  <title>Privacy &amp; Zero-Telemetry Policy — AnchorPulse v1.1.0</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -13,7 +13,7 @@
     <a class="brand" href="./index.html">
       <div class="brand-mark" aria-hidden="true">AP</div>
       <div class="brand-copy">
-        <div class="brand-name">AnchorPulse</div>
+        <div class="brand-name">AnchorPulse <span class="version-tag">v1.1.0</span></div>
         <p class="subtitle">Privacy &amp; Zero-Telemetry Policy</p>
       </div>
     </a>
@@ -41,7 +41,7 @@
       </ul>
 
       <h2>3. Local CLI &amp; Native stdio MCP Server</h2>
-      <p>When you run <code>anchorpulse</code> (CLI), <code>anchorpulse-mcp</code> (native <code>stdio</code> JSON-RPC 2.0 MCP server), or <code>npm run web</code> (localhost HTTP server bound to <code>127.0.0.1</code>) on Node.js 24, all file reads, static security scans, SARIF 2.1.0 exports, and Ed25519 PDA derivations run entirely offline with zero external runtime dependencies and zero outbound network requests.</p>
+      <p>When you run <code>anchorpulse</code> (CLI), <code>anchorpulse-mcp</code> (native <code>stdio</code> JSON-RPC 2.0 MCP server), or <code>npm run web</code> (localhost HTTP server bound to <code>127.0.0.1</code>) on Node.js 24, all file reads, static security scans, SARIF 2.1.0 / Markdown exports, and Ed25519 PDA derivations run entirely offline with zero external runtime dependencies and zero outbound network requests.</p>
 
       <h2>4. Static Hosting Infrastructure</h2>
       <p>The public Web Explorer is served as static files via GitHub Pages (GitHub, Inc.). Standard web server access logs maintained by GitHub for infrastructure security and abuse prevention are governed by GitHub's Privacy Statement; AnchorPulse itself receives no visitor logs or personal data.</p>

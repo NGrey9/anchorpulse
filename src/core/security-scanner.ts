@@ -1,11 +1,66 @@
 import { toSnakeCase } from './crypto-solana.ts';
 import { parseAnchorIdl } from './idl-parser.ts';
 import type {
+  AutoFixPatchItem,
+  AutoFixPreview,
   NormalizedIdl,
   SecurityFinding,
   SecurityScanReport,
   Severity,
 } from './types.ts';
+
+export const SECURITY_RULE_CWE: Readonly<Record<string, string>> = Object.freeze({
+  'AP-SEC-001': 'CWE-862',
+  'AP-SEC-002': 'CWE-20',
+  'AP-SEC-003': 'CWE-285',
+  'AP-SEC-004': 'CWE-665',
+  'AP-SEC-005': 'CWE-94',
+  'AP-SEC-006': 'CWE-190',
+  'AP-SEC-007': 'CWE-672',
+  'AP-SEC-008': 'CWE-345',
+});
+
+function unwrapParens(expr: string): string {
+  const t = expr.trim();
+  if (t.startsWith('(') && t.endsWith(')')) {
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '(') depth++;
+      else if (t[i] === ')') depth--;
+      if (depth === 0 && i < t.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (wrapsWhole) return t.slice(1, -1).trim();
+  }
+  return t;
+}
+
+function buildCheckedArithmeticFix(rawLine: string, errEnum: string): string {
+  const trimmed = rawLine.trim();
+  const compoundMatch = trimmed.match(/^(.+?)\s*(\+=|-=|\*=)\s*([^;]+?);$/);
+  if (compoundMatch) {
+    const lhs = compoundMatch[1]!.trim();
+    const op = compoundMatch[2]!;
+    const rhs = unwrapParens(compoundMatch[3]!);
+    const fn = op === '+=' ? 'checked_add' : op === '-=' ? 'checked_sub' : 'checked_mul';
+    const errVariant = op === '-=' && errEnum === 'VaultError' ? 'InsufficientFunds' : 'MathOverflow';
+    return `${lhs} = ${lhs}.${fn}(${rhs}).ok_or(${errEnum}::${errVariant})?;`;
+  }
+  const binaryMatch = trimmed.match(/^(.+?=\s*)([^;]+?)\s+([+\-*])\s+([^;]+?);$/);
+  if (binaryMatch) {
+    const prefix = binaryMatch[1]!;
+    const left = binaryMatch[2]!.trim();
+    const op = binaryMatch[3]!;
+    const right = unwrapParens(binaryMatch[4]!);
+    const fn = op === '+' ? 'checked_add' : op === '-' ? 'checked_sub' : 'checked_mul';
+    const errVariant = op === '-' && errEnum === 'VaultError' ? 'InsufficientFunds' : 'MathOverflow';
+    return `${prefix}${left}.${fn}(${right}).ok_or(${errEnum}::${errVariant})?;`;
+  }
+  return `vault.balance = vault.balance.checked_sub(amount).ok_or(${errEnum}::InsufficientFunds)?;`;
+}
 
 interface ParsedAccountField {
   name: string;
@@ -426,11 +481,12 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
       if (/\binit_if_needed\b/.test(attrs)) {
         const hasInitGuard = /\bis_initialized\b/.test(linkedBody);
         if (!hasInitGuard) {
+          const fixedAttrs = attrs.replace(/\binit_if_needed\b/g, 'init');
           findings.push({
             ruleId: 'AP-SEC-004',
             title: 'Re-Initialization Risk via init_if_needed Without Initialization Guard',
             severity: 'HIGH',
-            cwe: 'CWE-665',
+            cwe: SECURITY_RULE_CWE['AP-SEC-004']!,
             source: 'rust',
             file: rustFile,
             line: field.line,
@@ -440,7 +496,7 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
             message: `Account "${field.name}" in "${st.name}" uses #[account(init_if_needed, ...)] without an explicit "is_initialized" check in the handler. Attackers can re-run initialization logic and overwrite authority or state.`,
             remediation:
               'Prefer separate #[account(init, ...)] and update instructions. If init_if_needed is strictly required, guard state writes behind a persisted boolean is_initialized flag.',
-            fixExample: `#[account(init, payer = authority, space = 8 + Vault::INIT_SPACE, seeds = [b"vault", authority.key().as_ref()], bump)]\npub ${field.name}: ${field.typeExpr},`,
+            fixExample: `${fixedAttrs || `#[account(init, payer = authority, space = 8 + Vault::INIT_SPACE, seeds = [b"vault", authority.key().as_ref()], bump)]`}\npub ${field.name}: ${field.typeExpr},`,
           });
         }
       }
@@ -513,6 +569,9 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
         const hasExplicitProgramIdCheck =
           /program\.key\(\)\s*==|program_id\s*==|require_keys_eq!\s*\([^)]*program/.test(
             fn.fullBody,
+          ) ||
+          uncheckedProgramFields.some((pf) =>
+            new RegExp(`require_keys_eq!\\s*\\([^)]*\\b${pf.name}\\b`).test(fn.fullBody),
           );
         const usesOnlyTypedPrograms =
           ctxStruct !== undefined &&
@@ -559,11 +618,12 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
             noArrows,
           );
         if (hasUnsafeOp && !usesSafeMath && FINANCIAL_IDENT_RE.test(noArrows)) {
+          const errEnum = /\bVaultError\b/.test(rustSource) ? 'VaultError' : 'ErrorCode';
           findings.push({
             ruleId: 'AP-SEC-006',
             title: 'Unchecked Arithmetic on Financial / Balance Value',
             severity: 'HIGH',
-            cwe: 'CWE-190',
+            cwe: SECURITY_RULE_CWE['AP-SEC-006']!,
             source: 'rust',
             file: rustFile,
             line: bl.lineNo,
@@ -573,7 +633,7 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
             message: `Handler "${fn.name}" performs unchecked arithmetic ("${bl.text.trim()}") on a financial/balance expression. In Rust release builds without overflow-checks = true, integers silently wrap.`,
             remediation:
               'Replace +, -, *, +=, -=, *= with checked_add / checked_sub / checked_mul returning a custom Anchor error (e.g., MathOverflow / InsufficientFunds) and enable overflow-checks = true in Cargo.toml.',
-            fixExample: `vault.balance = vault.balance.checked_sub(amount).ok_or(VaultError::InsufficientFunds)?;`,
+            fixExample: buildCheckedArithmeticFix(bl.text, errEnum),
           });
         }
       }
@@ -790,6 +850,159 @@ export function scanAnchorSecurity(options: ScanOptions): SecurityScanReport {
   };
 }
 
+export function generateAutoFixPreview(
+  rustSource: string,
+  report: SecurityScanReport,
+): AutoFixPreview {
+  const originalLines = rustSource.split(/\r?\n/);
+  const lines = originalLines.slice();
+  const insertions = new Map<number, string[]>();
+  const appliedRules = new Set<string>();
+  const patchItems: AutoFixPatchItem[] = [];
+  const convertedToSignerLines = new Set<number>();
+  const errEnum = /\bVaultError\b/.test(rustSource) ? 'VaultError' : 'ErrorCode';
+
+  const queueBefore = (idx: number, snippet: string) => {
+    const existing = insertions.get(idx) ?? [];
+    if (!existing.includes(snippet)) {
+      existing.push(snippet);
+      insertions.set(idx, existing);
+    }
+  };
+
+  const getIndent = (line: string) => line.match(/^(\s*)/)?.[1] ?? '';
+
+  const rustFindings = report.findings.filter((f) => f.source === 'rust' && f.line >= 1 && f.line <= lines.length);
+
+  for (const f of rustFindings) {
+    const idx = f.line - 1;
+    const curLine = lines[idx] ?? '';
+    const indent = getIndent(curLine);
+
+    if (f.ruleId === 'AP-SEC-001') {
+      let patched = curLine;
+      if (/\b(AccountInfo|UncheckedAccount)\s*<[^>]+>/.test(curLine)) {
+        patched = curLine.replace(/\b(AccountInfo|UncheckedAccount)\s*<[^>]+>/, "Signer<'info>");
+        lines[idx] = patched;
+        convertedToSignerLines.add(idx);
+      } else {
+        queueBefore(idx, `${indent}#[account(signer)]`);
+        patched = `#[account(signer)] ${curLine.trim()}`;
+      }
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: patched.trim() });
+    } else if (f.ruleId === 'AP-SEC-002') {
+      if (convertedToSignerLines.has(idx) || /\bSigner\s*</.test(lines[idx] ?? '')) {
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: (lines[idx] ?? '').trim() });
+      } else {
+        const checkLine = `${indent}/// CHECK: Verified explicitly against expected owner and program constraints`;
+        queueBefore(idx, checkLine);
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${checkLine.trim()}\n${curLine.trim()}` });
+      }
+    } else if (f.ruleId === 'AP-SEC-003') {
+      if (/\b(try_from_slice|try_deserialize)\s*\(/.test(curLine)) {
+        const guard = `${indent}require_keys_eq!(*account.owner, ctx.program_id);`;
+        queueBefore(idx, guard);
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guard.trim()}\n${curLine.trim()}` });
+      } else {
+        const authMatch = f.fixExample.match(/has_one\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)/);
+        const authName = authMatch ? authMatch[1]! : 'authority';
+        for (let k = idx - 1; k >= Math.max(0, idx - 8); k--) {
+          if (/#\[account\(/.test(lines[k]!)) {
+            if (!/\bhas_one\s*=/.test(lines[k]!)) {
+              const beforeAttr = lines[k]!;
+              lines[k] = lines[k]!.replace(/\bmut\b/, `mut, has_one = ${authName}`);
+              appliedRules.add(f.ruleId);
+              patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeAttr.trim(), after: lines[k]!.trim() });
+            }
+            break;
+          }
+          if (/[{};]/.test(lines[k]!)) break;
+        }
+      }
+    } else if (f.ruleId === 'AP-SEC-004') {
+      for (let k = idx; k >= Math.max(0, idx - 12); k--) {
+        if (/\binit_if_needed\b/.test(lines[k]!)) {
+          const beforeLine = lines[k]!;
+          lines[k] = lines[k]!.replace(/\binit_if_needed\b/g, 'init');
+          appliedRules.add(f.ruleId);
+          patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[k]!.trim() });
+          break;
+        }
+      }
+    } else if (f.ruleId === 'AP-SEC-005') {
+      const progMatch = f.message.match(/unchecked account "([a-zA-Z_][a-zA-Z0-9_]*)"/);
+      const progName = progMatch ? progMatch[1]! : 'target_program';
+      const guard = `${indent}require_keys_eq!(ctx.accounts.${progName}.key(), system_program::ID);`;
+      queueBefore(idx, guard);
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guard.trim()}\n${curLine.trim()}` });
+    } else if (f.ruleId === 'AP-SEC-006') {
+      const fixedExpr = buildCheckedArithmeticFix(curLine, errEnum);
+      lines[idx] = `${indent}${fixedExpr}`;
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: fixedExpr });
+    } else if (f.ruleId === 'AP-SEC-007') {
+      const targetMatch = curLine.match(/([a-zA-Z_][a-zA-Z0-9_]*)\.(?:try_borrow_mut_lamports|sub_lamports|lamports)/);
+      const acctVar = targetMatch ? targetMatch[1]! : 'vault_info';
+      const guardLines = [
+        `${indent}// Anchor-safe closure: zero data and poison discriminator against Account Revival`,
+        `${indent}let mut closed_data = ${acctVar}.try_borrow_mut_data()?;`,
+        `${indent}closed_data.fill(0);`,
+        `${indent}closed_data[..8].copy_from_slice(&anchor_lang::__private::CLOSED_ACCOUNT_DISCRIMINATOR);`,
+      ].join('\n');
+      queueBefore(idx, guardLines);
+      appliedRules.add(f.ruleId);
+      patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: curLine.trim(), after: `${guardLines.trim()}\n${curLine.trim()}` });
+    } else if (f.ruleId === 'AP-SEC-008') {
+      if (/\bPubkey::create_program_address\s*\(/.test(curLine)) {
+        const beforeLine = curLine;
+        lines[idx] = curLine.replace(/\bPubkey::create_program_address\s*\(/, 'Pubkey::find_program_address(');
+        appliedRules.add(f.ruleId);
+        patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[idx]!.trim() });
+      } else {
+        const fieldName = f.symbol.split('.').pop() || 'vault';
+        for (let k = idx; k >= Math.max(0, idx - 12); k--) {
+          if (/\bbump\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\b(?!\.)/.test(lines[k]!)) {
+            const beforeLine = lines[k]!;
+            lines[k] = lines[k]!.replace(/\bbump\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\b(?!\.)/, `bump = ${fieldName}.bump`);
+            appliedRules.add(f.ruleId);
+            patchItems.push({ ruleId: f.ruleId, cwe: f.cwe, line: f.line, symbol: f.symbol, before: beforeLine.trim(), after: lines[k]!.trim() });
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const rebuilt: string[] = [];
+  let changedLines = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const added = insertions.get(i);
+    if (added) {
+      for (const block of added) {
+        for (const bl of block.split('\n')) {
+          rebuilt.push(bl);
+          changedLines++;
+        }
+      }
+    }
+    if (lines[i] !== originalLines[i]) changedLines++;
+    rebuilt.push(lines[i]!);
+  }
+
+  return {
+    originalSource: rustSource,
+    patchedSource: rebuilt.join('\n'),
+    appliedRuleIds: Array.from(appliedRules).sort(),
+    changedLines,
+    patchItems,
+  };
+}
+
 export function formatSecurityMarkdown(report: SecurityScanReport): string {
   const lines: string[] = [];
   lines.push(`# AnchorPulse Security Pre-Flight Report`);
@@ -806,20 +1019,25 @@ export function formatSecurityMarkdown(report: SecurityScanReport): string {
   if (report.findings.length === 0) {
     lines.push('No security findings detected across all 8 AnchorPulse pre-flight rules.');
   } else {
-    lines.push('| Severity | Rule | Location | Symbol | Issue |');
-    lines.push('| --- | --- | --- | --- | --- |');
+    lines.push('| Severity | Rule | CWE | Location | Symbol | Issue |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
     for (const f of report.findings) {
       lines.push(
-        `| **${f.severity}** | \`${f.ruleId}\` | \`${f.file}:${f.line}\` | \`${f.symbol}\` | ${f.title} |`,
+        `| **${f.severity}** | \`${f.ruleId}\` | \`${f.cwe}\` | \`${f.file}:${f.line}\` | \`${f.symbol}\` | ${f.title} |`,
       );
     }
     lines.push('');
-    lines.push('## Detailed Remediation');
+    lines.push('## Detailed Before/After Rust Patches');
     for (const f of report.findings) {
-      lines.push(`### ${f.ruleId} — ${f.title} (\`${f.file}:${f.line}\`)`);
+      lines.push(`### ${f.ruleId} (${f.cwe}) — ${f.title} (\`${f.file}:${f.line}\`)`);
       lines.push(f.message);
       lines.push('');
-      lines.push(`**Fix:** ${f.remediation}`);
+      lines.push('**Vulnerable Rust (Before):**');
+      lines.push('```rust');
+      lines.push(f.snippet);
+      lines.push('```');
+      lines.push('');
+      lines.push(`**Patched Rust (After) — ${f.remediation}**`);
       lines.push('```rust');
       lines.push(f.fixExample);
       lines.push('```');

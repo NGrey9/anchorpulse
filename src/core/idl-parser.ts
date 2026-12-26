@@ -1,10 +1,14 @@
 import {
   anchorDiscriminator,
+  bytesToHex,
   discriminatorsEqual,
+  estimateRentExemptLamports,
+  formatLamportsAsSol,
   isValidPubkey,
   toSnakeCase,
 } from './crypto-solana.ts';
 import type {
+  BorshLayoutEntry,
   IdlSpecFormat,
   NormalizedAccountDef,
   NormalizedErrorDef,
@@ -209,14 +213,16 @@ function normalizePda(raw: unknown): NormalizedPda | undefined {
 function flattenInstructionAccounts(
   rawAccounts: unknown[],
   prefix = '',
+  isInitInstruction = false,
 ): NormalizedInstructionAccount[] {
   const result: NormalizedInstructionAccount[] = [];
-  for (const item of rawAccounts) {
+  for (let i = 0; i < rawAccounts.length; i++) {
+    const item = rawAccounts[i];
     if (!isRecord(item)) continue;
     const name = typeof item.name === 'string' ? item.name : 'unnamed_account';
     if (Array.isArray(item.accounts)) {
       const nextPrefix = prefix ? `${prefix}.${name}` : name;
-      result.push(...flattenInstructionAccounts(item.accounts, nextPrefix));
+      result.push(...flattenInstructionAccounts(item.accounts, nextPrefix, isInitInstruction));
       continue;
     }
     const writable = Boolean(
@@ -244,12 +250,16 @@ function flattenInstructionAccounts(
     const pda = normalizePda(item.pda);
     const relations = asStringArray(item.relations);
     const docs = asStringArray(item.docs);
+    const isInit =
+      item.init === true ||
+      (isInitInstruction && writable && !signer && !address && (Boolean(pda) || (prefix === '' && i === 0)));
 
     result.push({
       name: prefix ? `${prefix}.${name}` : name,
       writable,
       signer,
       optional,
+      isInit,
       address,
       pda,
       relations,
@@ -403,8 +413,10 @@ export function parseAnchorIdl(input: string | unknown): NormalizedIdl {
   for (const item of raw.instructions) {
     if (!isRecord(item) || typeof item.name !== 'string') continue;
     const canonicalName = toSnakeCase(item.name);
+    const discriminatorPreimage = `global:${canonicalName}`;
     const expectedDiscriminator = anchorDiscriminator('global', canonicalName);
     const declaredDiscriminator = asNumberArray(item.discriminator);
+    const activeDiscriminator = declaredDiscriminator ?? expectedDiscriminator;
     const discriminatorValid =
       declaredDiscriminator === null
         ? true
@@ -419,8 +431,9 @@ export function parseAnchorIdl(input: string | unknown): NormalizedIdl {
       });
     }
 
+    const isInitIx = /^(init|initialize|create)(_|$)/i.test(canonicalName);
     const accounts = Array.isArray(item.accounts)
-      ? flattenInstructionAccounts(item.accounts)
+      ? flattenInstructionAccounts(item.accounts, '', isInitIx)
       : [];
     for (const acc of accounts) {
       if (acc.signer) signerAccountRefs++;
@@ -440,8 +453,11 @@ export function parseAnchorIdl(input: string | unknown): NormalizedIdl {
     instructions.push({
       name: item.name,
       canonicalName,
+      discriminatorPreimage,
       declaredDiscriminator,
       expectedDiscriminator,
+      discriminatorHex: bytesToHex(activeDiscriminator),
+      expectedDiscriminatorHex: bytesToHex(expectedDiscriminator),
       discriminatorValid,
       accounts,
       args,
@@ -453,8 +469,10 @@ export function parseAnchorIdl(input: string | unknown): NormalizedIdl {
   const rawAccounts = Array.isArray(raw.accounts) ? raw.accounts : [];
   for (const acc of rawAccounts) {
     if (!isRecord(acc) || typeof acc.name !== 'string') continue;
+    const discriminatorPreimage = `account:${acc.name}`;
     const expectedDiscriminator = anchorDiscriminator('account', acc.name);
     const declaredDiscriminator = asNumberArray(acc.discriminator);
+    const activeDiscriminator = declaredDiscriminator ?? expectedDiscriminator;
     const discriminatorValid =
       declaredDiscriminator === null
         ? true
@@ -479,24 +497,46 @@ export function parseAnchorIdl(input: string | unknown): NormalizedIdl {
       }
     }
     const fields = normalizeFields(rawFields, typeMap);
+    const layoutOffsets: BorshLayoutEntry[] = [
+      { name: '[discriminator]', type: '[u8; 8]', offset: 0, bytes: 8 },
+    ];
     let hasDynamicFields = false;
     let bodyBytes = 0;
+    let cursor: number | null = 8;
     for (const f of fields) {
+      layoutOffsets.push({
+        name: f.name,
+        type: f.type,
+        offset: cursor,
+        bytes: f.fixedBytes,
+      });
       if (f.fixedBytes === null) {
         hasDynamicFields = true;
+        cursor = null;
       } else {
         bodyBytes += f.fixedBytes;
+        if (cursor !== null) cursor += f.fixedBytes;
       }
     }
     const estimatedBytes = hasDynamicFields ? null : 8 + bodyBytes;
+    const rentExemptLamports =
+      estimatedBytes !== null ? estimateRentExemptLamports(estimatedBytes) : null;
+    const rentExemptSol =
+      rentExemptLamports !== null ? formatLamportsAsSol(rentExemptLamports) : null;
 
     accounts.push({
       name: acc.name,
+      discriminatorPreimage,
       declaredDiscriminator,
       expectedDiscriminator,
+      discriminatorHex: bytesToHex(activeDiscriminator),
+      expectedDiscriminatorHex: bytesToHex(expectedDiscriminator),
       discriminatorValid,
       fields,
+      layoutOffsets,
       estimatedBytes,
+      rentExemptLamports,
+      rentExemptSol,
       hasDynamicFields,
     });
   }

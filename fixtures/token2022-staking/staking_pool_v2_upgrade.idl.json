@@ -1,0 +1,203 @@
+{
+  "address": "StakePoo11111111111111111111111111111111111",
+  "metadata": {
+    "name": "token2022_staking_pool",
+    "version": "2.0.0-rc1",
+    "spec": "0.1.0",
+    "description": "Candidate v2.0.0 Token-2022 Staking Pool upgrade introducing CRITICAL signer drop, PDA seed schema shift, and breaking layout mutation."
+  },
+  "instructions": [
+    {
+      "name": "initialize_pool",
+      "docs": ["Initialize a Token-2022 staking pool PDA with shifted v2 seed prefix."],
+      "discriminator": [95, 180, 10, 172, 84, 174, 232, 40],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108, 95, 118, 50] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "mint" },
+        {
+          "name": "stake_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "pool" }
+            ]
+          }
+        },
+        { "name": "admin", "writable": true, "signer": true },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
+        { "name": "system_program", "address": "11111111111111111111111111111111" }
+      ],
+      "args": [
+        { "name": "reward_bps", "type": "u16" },
+        { "name": "transfer_fee_bps", "type": "u16" }
+      ]
+    },
+    {
+      "name": "stake_tokens",
+      "docs": ["Stake Token-2022 tokens into shifted v2 pool PDA."],
+      "discriminator": [136, 126, 91, 162, 40, 131, 13, 127],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108, 95, 118, 50] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "unstake_tokens",
+      "docs": ["Unstake Token-2022 tokens back to staker ATA."],
+      "discriminator": [58, 119, 215, 143, 203, 223, 32, 86],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "mint" },
+              { "kind": "account", "path": "pool.admin", "account": "StakePool" }
+            ]
+          }
+        },
+        {
+          "name": "user_stake",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [117, 115, 101, 114, 95, 115, 116, 97, 107, 101] },
+              { "kind": "account", "path": "pool" },
+              { "kind": "account", "path": "staker" }
+            ]
+          }
+        },
+        { "name": "staker", "writable": true, "signer": true, "relations": ["user_stake"] },
+        { "name": "staker_ata", "writable": true },
+        { "name": "stake_vault", "writable": true },
+        { "name": "mint" },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": [{ "name": "amount", "type": "u64" }]
+    },
+    {
+      "name": "update_reward_rate",
+      "docs": ["REGRESSION: admin signer requirement accidentally dropped in v2 candidate!"],
+      "discriminator": [105, 157, 0, 185, 21, 144, 163, 159],
+      "accounts": [
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [115, 116, 97, 107, 101, 95, 112, 111, 111, 108] },
+              { "kind": "account", "path": "pool.mint", "account": "StakePool" },
+              { "kind": "account", "path": "admin" }
+            ]
+          }
+        },
+        { "name": "admin", "signer": false, "relations": ["pool"] }
+      ],
+      "args": [{ "name": "new_bps", "type": "u64" }]
+    },
+    {
+      "name": "claim_transfer_fee",
+      "docs": ["Withdraw withheld Token-2022 transfer fees to treasury authority."],
+      "discriminator": [142, 160, 23, 119, 64, 146, 37, 39],
+      "accounts": [
+        { "name": "pool", "writable": true },
+        { "name": "mint", "writable": true },
+        { "name": "treasury_ata", "writable": true },
+        { "name": "admin", "signer": true },
+        { "name": "token_program", "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    { "name": "StakePool", "discriminator": [121, 34, 206, 21, 79, 127, 255, 28] },
+    { "name": "UserStakePosition", "discriminator": [123, 46, 248, 17, 240, 135, 201, 17] }
+  ],
+  "events": [
+    { "name": "StakeEvent", "discriminator": [226, 134, 188, 173, 19, 33, 75, 175] }
+  ],
+  "errors": [
+    { "code": 6000, "name": "InvalidRewardBps", "msg": "Reward basis points exceed maximum cap." },
+    { "code": 6001, "name": "InsufficientStake", "msg": "Staked balance is insufficient for withdrawal." },
+    { "code": 6002, "name": "UnauthorizedAdmin", "msg": "Signer does not match pool admin." }
+  ],
+  "types": [
+    {
+      "name": "StakePool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "admin", "type": "pubkey" },
+          { "name": "mint", "type": "pubkey" },
+          { "name": "total_staked", "type": "u64" },
+          { "name": "reward_bps", "type": "u16" },
+          { "name": "transfer_fee_bps", "type": "u16" },
+          { "name": "lockup_seconds", "type": "i64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "UserStakePosition",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "owner", "type": "pubkey" },
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staked_amount", "type": "u64" },
+          { "name": "reward_debt", "type": "u128" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "StakeEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "pool", "type": "pubkey" },
+          { "name": "staker", "type": "pubkey" },
+          { "name": "amount", "type": "u64" }
+        ]
+      }
+    }
+  ]
+}

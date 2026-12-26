@@ -1,10 +1,9 @@
 # AnchorPulse — Superteam Vietnam `Build Station: Winter Challenge` Submission
 
-- **Project Name:** AnchorPulse
+- **Project Name:** AnchorPulse (`v1.1.0`)
+- **Live Browser Demo (Zero Install):** `https://ngrey9.github.io/anchorpulse/`
 - **Target Tracks:** Open Track (`$7,000` USDC pool) & Constructors' Award — Developer Tooling Track (`$1,000` USDC pool)
 - **Builder / Maintainer:** Nguyen Thanh Nhan (`NGrey9`, VeriStack Studio — `nguyennhanqng123@gmail.com`)
-- **Public Repository:** `https://github.com/NGrey9/anchorpulse`
-- **Live 1-Click Web Explorer (GitHub Pages):** `https://ngrey9.github.io/anchorpulse/`
 - **License:** MIT Open-Source Public Good
 - **Runtime Footprint:** Node.js >= 24 native TypeScript, **0 external runtime dependencies**, **0 mainnet RPC calls**, **0 private keys**
 - **Program Verification Date:** December 26, 2026 (`https://vn.superteam.fun/winter-challenge/`, deadline January 16, 2027)
@@ -29,20 +28,20 @@ In 2026–2027, most Solana builders—especially transfer developers from Web2/
 ### How AnchorPulse Works Today (100% Working Local Implementation)
 AnchorPulse ships four tightly integrated modules backed by a single zero-dependency TypeScript core (`src/core/`):
 
-1. **Dual-Spec Anchor IDL Parser & Cryptographic Discriminator Verifier (`src/core/idl-parser.ts`):**
+1. **Dual-Spec Anchor IDL Account-Matrix, Discriminator & Rent-Exempt Inspector (`src/core/idl-parser.ts`):**
    - Parses both **Anchor v0.30+ (`spec: 0.1.0`)** and **Legacy (v0.28/v0.29)** IDL JSONs.
-   - Recomputes canonical 8-byte SHA-256 Anchor discriminators (`global:<snake_case>`, `account:<Name>`, `event:<Name>`) and flags any mismatch.
-   - Estimates fixed Borsh account byte layouts (`8-byte discriminator + field widths`) and extracts full `signer` / `writable` / `PDA` / fixed-address matrices.
+   - Recomputes canonical 8-byte SHA-256 Anchor discriminators (`sha256("global:<snake_case>")[0..8]`, `account:<Name>`, `event:<Name>`) with hex readout and flags any mismatch.
+   - Renders a visual **Instruction Account-Matrix** (`SIGNER`, `MUTABLE`, `PDA`, `INIT`, `FIXED`, plus red `NO SIGNER!` alerts on privileged names) and computes exact **Borsh byte-offset layouts + Solana runtime Rent-Exempt Lamports** (`(128 + dataBytes) × 6,960`, e.g., `VaultState = 57 B` → `1,287,600 lamports / 0.00128760 SOL`, `StakePool = 85 B` → `1,482,480 lamports`).
 2. **Breaking-Change & Security-Regression IDL Diff Engine (`src/core/idl-diff.ts`, `src/core/sarif.ts`):**
-   - Evaluates 11 structured rules (`AP-DIFF-001`..`AP-DIFF-011`) across any pair of Anchor IDLs (including Legacy-to-v0.30+ upgrades).
-   - Escalates dropped `signer: true -> false` flags as **`CRITICAL` Security Regressions**, and exports reports in **JSON**, **Markdown**, and **OASIS SARIF 2.1.0** for GitHub Code Scanning / CI fail gates (`--fail-on-breaking`).
-3. **8-Rule Anchor Rust + IDL Security Pre-Flight Scanner (`src/core/security-scanner.ts`):**
+   - Evaluates 11 structured rules (`AP-DIFF-001`..`AP-DIFF-011`) across any pair of Anchor IDLs (including Legacy-to-v0.30+ and **Token-2022 Staking Pool v1 -> v2** upgrades).
+   - Escalates dropped `signer: true -> false` flags as **`CRITICAL` Security Regressions**, flags PDA seed shifts and Borsh struct mutations, and exports **JSON**, **Markdown**, and **OASIS SARIF 2.1.0** for GitHub Code Scanning / CI fail gates (`--fail-on-breaking`).
+3. **8-Rule Anchor Rust + IDL Security Pre-Flight Scanner with Side-by-Side Patch Diff & 1-Click Auto-Fix (`src/core/security-scanner.ts`):**
    - Parses `#[derive(Accounts)]` structs (including multi-line `#[account(...)]`, `#[instruction(...)]`, and `/// CHECK:` comments) and `#[program]` handlers while stripping comments/strings to keep false positives near zero.
-   - Checks all 8 high-impact Anchor vulnerabilities (`AP-SEC-001` through `AP-SEC-008`) with exact file/line/column citations, offending code snippets, CWE tags, and copy-paste Rust fixes, plus **Rust <-> IDL Cross-Checks** (instruction surface parity, signer alignment, discriminator integrity).
-4. **Pure-BigInt Ed25519 Canonical PDA Blueprint Engine + Native `stdio` MCP Server (`src/core/crypto-solana.ts`, `src/mcp-server.ts`) + Local Web Explorer (`web/index.html`):**
+   - Checks all 8 high-impact Anchor vulnerabilities (`AP-SEC-001` through `AP-SEC-008`, 100% CWE parity across Node, Browser, SARIF, and Markdown) with **Side-by-Side Vulnerable vs Patched Rust Diffs**, 1-click **Copy Fixed Rust Patch**, **1-Click Auto-Fix Preview** (deterministically patching all 8 rules so re-scan flips `GATE FAIL` → `GATE PASS`), **Download SARIF 2.1.0 / Markdown**, and **Rust <-> IDL Cross-Checks**.
+4. **Pure-BigInt Ed25519 Canonical PDA Blueprint Engine + Native `stdio` MCP Server (`src/mcp-server.ts`) + Interactive 3-Preset Web Explorer (`web/` & `docs/`):**
    - Implements full Base58, SHA-256, and twisted-Edwards Ed25519 on-curve decompression check (`-x^2 + y^2 = 1 + d*x^2*y^2 mod p`) with zero external packages—verified bit-for-bit against Solana Mainnet Metaplex Metadata PDAs (Wrapped SOL `6dM4TqWyWJsbx7obrdLcviBkTafD5E8av61zfU6jq57X` bump `255`, USDC `5x38Kp4hvdomTCnCrAny4UtMUt5rQBdB6px2K1Ui45Wq` bump `255`).
-   - Exposes 4 live MCP tools (`inspect_idl`, `diff_idl`, `scan_anchor_security`, `derive_pda_blueprint`) over native JSON-RPC 2.0 `stdio` so Cursor, Claude Desktop, and Windsurf inspect Anchor code autonomously before suggesting transactions or deploys.
-   - Includes a zero-CDN, CSP-hardened **Local Web Explorer UI** (`web/index.html`, zero `innerHTML`, zero inline `on*` or `style=`) for visual demos, security triage, and interactive PDA derivation.
+   - Exposes 4 live MCP tools (`inspect_idl`, `diff_idl`, `scan_anchor_security`, `derive_pda_blueprint`) over native JSON-RPC 2.0 `stdio` for Cursor, Claude Desktop, and Windsurf.
+   - Ships a zero-CDN, strict-CSP **100% Client-Side Web Explorer** (`https://ngrey9.github.io/anchorpulse/`, zero `innerHTML`, zero inline `on*`/`style=`) featuring a **3-Preset Solana Ecosystem Library**: *(1) Vulnerable Vault (8/8 CWE)*, *(2) Hardened SPL Vault (0/8 PASS)*, and *(3) Token-2022 Staking Pool v1 -> v2 Upgrade Diff*.
 
 ### Honest Comparison Against Existing Tools
 
@@ -84,11 +83,12 @@ AnchorPulse ships four tightly integrated modules backed by a single zero-depend
 
 Every artifact in this repository runs offline with Node.js >= 24 (`npm test`):
 - **Reference Fixtures:**
-  - `fixtures/vault-secure/vault_secure.rs` + `vault_secure.idl.json` + `vault_secure_legacy.idl.json` -> **PASS (`0/100` risk, 0 false positives, 4/4 Rust-IDL parity, 100% SHA-256 discriminator match)**.
-  - `fixtures/vault-vulnerable/vault_vulnerable.rs` + `vault_vulnerable.idl.json` -> **FAIL (`100/100` risk, catches all 8 rules `AP-SEC-001`..`AP-SEC-008` with exact lines and Rust fixes)**.
+  - `fixtures/vault-secure/vault_secure.rs` + `vault_secure.idl.json` + `vault_secure_legacy.idl.json` -> **PASS (`0/100` risk, 0 false positives, 4/4 Rust-IDL parity, 100% SHA-256 discriminator match, `VaultState = 57 B` / `1,287,600 lamports`)**.
+  - `fixtures/vault-vulnerable/vault_vulnerable.rs` + `vault_vulnerable.idl.json` -> **FAIL (`100/100` risk, catches all 8 rules `AP-SEC-001`..`AP-SEC-008` with 8/8 CWE parity, side-by-side Rust patch diffs, and 1-Click Auto-Fix turning re-scan into `0/8 PASS`)**.
+  - `fixtures/token2022-staking/staking_pool_v1.idl.json` -> `staking_pool_v2_upgrade.idl.json` -> catches **1 CRITICAL security regression** (`update_reward_rate.admin` dropped `signer: true -> false`), **PDA seed schema shift** (`stake_pool -> stake_pool_v2`), **StakePool layout change** (`85 B -> 93 B`), and **arg width change** (`u16 -> u64`).
   - `diff vault_secure -> vault_vulnerable` -> catches **1 CRITICAL security regression** (`withdraw.authority` dropped `signer: true -> false`), breaking account reorder, argument width change (`u64 -> u128`), PDA seed drift, and error code shifts.
-- **Automated Test Suites (`npm test`):**
-  - Core unit & integration tests (including Solana Mainnet PDA derivation vectors & Ed25519 off-curve checks, v0.30+/Legacy IDL parsing, Diff, SARIF 2.1.0 schema checks).
-  - Adversarial security rule suite (true positives + hardened false-positive immunity tests for every rule).
+- **Automated Test Suites (`npm test` — 33+ PASS, 0 fail):**
+  - Core unit & integration tests (Solana Mainnet PDA derivation vectors & Ed25519 off-curve checks, Rent-Exempt Lamports math, v0.30+/Legacy IDL Account-Matrix parsing, Token-2022 upgrade diff, SARIF 2.1.0 schema checks).
+  - Adversarial security rule suite (true positives, false-positive immunity, 8/8 CWE parity across Node/SARIF/Markdown/Browser, and 1-Click Auto-Fix 0/8 re-scan proof).
   - Real child-process `stdio` JSON-RPC 2.0 MCP E2E tests covering `initialize`, `tools/list`, all 4 `tools/call` handlers, and protocol error handling.
-  - Node-core vs Browser-engine 100% parity verification + Playwright Chromium UI audit (`1440x900` desktop & `390x844` mobile, 0 console/page/overflow errors).
+  - Node-core vs Browser-engine 100% parity verification + Playwright Chromium UI audits (`--mode local` & `--mode docs` under `/anchorpulse/`, `1440x900` desktop & `390x844` mobile, 0 console/page/network/overflow errors, downloads verified, active XSS probe blocked).
