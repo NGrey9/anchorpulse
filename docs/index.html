@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'">
+  <title>AnchorPulse — Client-Side Solana Anchor IDL Inspector, Diff &amp; Security Explorer</title>
+  <meta name="description" content="100% client-side Solana Anchor IDL Inspector, Breaking-Change Diff (SARIF 2.1.0), 8-Rule Rust+IDL Security Pre-Flight Scanner, and Ed25519 Off-Curve PDA Blueprint Studio.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">AP</div>
+      <div class="brand-copy">
+        <h1>AnchorPulse</h1>
+        <p class="subtitle">100% Client-Side Solana Anchor IDL Inspector, Breaking-Change Diff &amp; 8-Rule Security Pre-Flight</p>
+      </div>
+    </div>
+    <div class="topbar-badges">
+      <span class="pill pill-mint">100% Client-Side · 0 Server / 0 RPC / 0 Keys</span>
+      <span class="pill pill-violet">Native stdio MCP · SARIF 2.1.0</span>
+      <a class="pill pill-link" href="https://github.com/NGrey9/anchorpulse" target="_blank" rel="noopener noreferrer">GitHub (MIT)</a>
+    </div>
+  </header>
+
+  <nav class="tab-bar" role="tablist" aria-label="AnchorPulse Modules">
+    <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="inspect" id="tab-btn-inspect">
+      1. IDL Inspector
+    </button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="diff" id="tab-btn-diff">
+      2. Breaking-Change Diff
+    </button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="security" id="tab-btn-security">
+      3. Security Pre-Flight (8 Rules)
+    </button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="pda" id="tab-btn-pda">
+      4. PDA Blueprint Studio
+    </button>
+  </nav>
+
+  <main class="workspace">
+    <!-- PANEL 1: IDL INSPECTOR -->
+    <section class="panel" id="panel-inspect" role="tabpanel" aria-labelledby="tab-btn-inspect">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span class="toolbar-label">Load Fixture:</span>
+          <button type="button" class="btn btn-secondary" id="btn-load-secure-idl">Vault Secure (v0.30+)</button>
+          <button type="button" class="btn btn-secondary" id="btn-load-legacy-idl">Vault Legacy (v0.29)</button>
+          <button type="button" class="btn btn-secondary" id="btn-load-vuln-idl">Vault Vulnerable (v0.30+)</button>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary" id="btn-run-inspect">Inspect IDL</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>Anchor IDL JSON Input</h2>
+            <span class="meta-hint">Supports Anchor v0.30+ &amp; Legacy v0.28/v0.29</span>
+          </div>
+          <label class="sr-only" for="inspect-input">Anchor IDL JSON</label>
+          <textarea id="inspect-input" class="code-input" spellcheck="false"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Normalized Program Surface</h2>
+            <span class="meta-hint" id="inspect-format-badge">Ready</span>
+          </div>
+          <div id="inspect-error" class="alert-box alert-error is-hidden" role="alert"></div>
+          <div id="inspect-kpis" class="kpi-row"></div>
+          <div id="inspect-diagnostics" class="stack-list"></div>
+          <div id="inspect-instructions" class="stack-list"></div>
+          <div id="inspect-accounts" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 2: IDL DIFF -->
+    <section class="panel is-hidden" id="panel-diff" role="tabpanel" aria-labelledby="tab-btn-diff">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span class="toolbar-label">Preset Diff:</span>
+          <button type="button" class="btn btn-secondary" id="btn-diff-preset-sec-vuln">Secure -&gt; Vulnerable (Breaking)</button>
+          <button type="button" class="btn btn-secondary" id="btn-diff-preset-legacy-v30">Legacy v0.29 -&gt; v0.30+</button>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary" id="btn-run-diff">Run Breaking-Change Diff</button>
+          <button type="button" class="btn btn-outline" id="btn-export-diff-sarif">Preview SARIF 2.1.0</button>
+        </div>
+      </div>
+
+      <div class="dual-input-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>Base IDL (Before)</h2>
+          </div>
+          <label class="sr-only" for="diff-base-input">Base Anchor IDL JSON</label>
+          <textarea id="diff-base-input" class="code-input code-input-sm" spellcheck="false"></textarea>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Target IDL (After)</h2>
+          </div>
+          <label class="sr-only" for="diff-target-input">Target Anchor IDL JSON</label>
+          <textarea id="diff-target-input" class="code-input code-input-sm" spellcheck="false"></textarea>
+        </div>
+      </div>
+
+      <div class="card panel-spacer">
+        <div class="card-head">
+          <h2>Compatibility &amp; Security Regression Verdict</h2>
+          <span class="meta-hint" id="diff-verdict-badge">Pending</span>
+        </div>
+        <div id="diff-error" class="alert-box alert-error is-hidden" role="alert"></div>
+        <div id="diff-kpis" class="kpi-row"></div>
+        <div id="diff-results" class="stack-list"></div>
+        <div id="diff-sarif-wrap" class="sarif-box is-hidden">
+          <h3>SARIF 2.1.0 CI/CD Artifact</h3>
+          <pre id="diff-sarif-output" class="code-output"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 3: SECURITY PRE-FLIGHT -->
+    <section class="panel is-hidden" id="panel-security" role="tabpanel" aria-labelledby="tab-btn-security">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span class="toolbar-label">Load Program + IDL:</span>
+          <button type="button" class="btn btn-secondary" id="btn-scan-preset-vuln">Vault Vulnerable (All 8 Rules)</button>
+          <button type="button" class="btn btn-secondary" id="btn-scan-preset-secure">Vault Secure (0 Findings)</button>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary" id="btn-run-scan">Run Security Pre-Flight</button>
+          <button type="button" class="btn btn-outline" id="btn-export-scan-sarif">Preview SARIF 2.1.0</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>Anchor Rust Source (.rs)</h2>
+            <span class="meta-hint">AP-SEC-001 .. AP-SEC-008</span>
+          </div>
+          <label class="sr-only" for="scan-rust-input">Anchor Rust Program Source</label>
+          <textarea id="scan-rust-input" class="code-input" spellcheck="false"></textarea>
+          <div class="card-subhead">
+            <h3>Optional Matching IDL JSON (Cross-Check)</h3>
+          </div>
+          <label class="sr-only" for="scan-idl-input">Matching Anchor IDL JSON</label>
+          <textarea id="scan-idl-input" class="code-input code-input-xs" spellcheck="false"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Pre-Flight Security Gate</h2>
+            <span class="meta-hint" id="scan-gate-badge">Pending</span>
+          </div>
+          <div id="scan-error" class="alert-box alert-error is-hidden" role="alert"></div>
+          <div id="scan-kpis" class="kpi-row"></div>
+          <div id="scan-crosschecks" class="stack-list"></div>
+          <div id="scan-findings" class="stack-list"></div>
+          <div id="scan-sarif-wrap" class="sarif-box is-hidden">
+            <h3>SARIF 2.1.0 Security Report</h3>
+            <pre id="scan-sarif-output" class="code-output"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 4: PDA BLUEPRINT STUDIO -->
+    <section class="panel is-hidden" id="panel-pda" role="tabpanel" aria-labelledby="tab-btn-pda">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <span class="toolbar-label">Presets:</span>
+          <button type="button" class="btn btn-secondary" id="btn-pda-preset-vault">Vault PDA (vault + authority + id)</button>
+          <button type="button" class="btn btn-secondary" id="btn-pda-preset-wsol">Mainnet WSOL Metadata PDA</button>
+        </div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-primary" id="btn-run-pda">Derive Canonical PDA</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>PDA Program &amp; Seed Recipe</h2>
+            <span class="meta-hint">Real SHA-256 + Ed25519 Off-Curve Check</span>
+          </div>
+          <div class="field-group">
+            <label for="pda-program-id">Program ID (Base58 32-byte Pubkey)</label>
+            <input type="text" id="pda-program-id" class="text-input" spellcheck="false">
+          </div>
+          <div class="field-group">
+            <label for="pda-seeds-json">Ordered Seeds JSON (utf8, pubkey, u64le, u8, hex)</label>
+            <textarea id="pda-seeds-json" class="code-input code-input-sm" spellcheck="false"></textarea>
+          </div>
+          <div id="pda-error" class="alert-box alert-error is-hidden" role="alert"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Canonical PDA Output &amp; Codegen</h2>
+            <span class="meta-hint" id="pda-bump-badge">Ready</span>
+          </div>
+          <div id="pda-summary" class="kpi-row"></div>
+          <div class="snippet-block">
+            <h3>Anchor Rust Constraint</h3>
+            <pre id="pda-rust-snippet" class="code-output"></pre>
+          </div>
+          <div class="snippet-block">
+            <h3>TypeScript (@solana/web3.js)</h3>
+            <pre id="pda-ts-snippet" class="code-output"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>AnchorPulse v1.0.0 · MIT Open-Source Public Good by Nguyen Thanh Nhan (VeriStack Studio)</span>
+    <nav class="footer-links" aria-label="Footer Links">
+      <a href="./privacy.html">Privacy &amp; Zero-Telemetry</a>
+      <a href="https://github.com/NGrey9/anchorpulse" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/NGrey9/anchorpulse/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+    </nav>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

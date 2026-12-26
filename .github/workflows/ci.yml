@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Core, Security, MCP & Docs (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify JavaScript syntax for web/ and docs/
+        run: |
+          node --check web/engine.js
+          node --check web/fixtures.js
+          node --check web/app.js
+          node --check docs/engine.js
+          node --check docs/fixtures.js
+          node --check docs/app.js
+
+      - name: Run full Node 24 test suite (zero dependencies)
+        run: npm test
+
+      - name: Smoke-test CLI commands (inspect, diff, scan, pda)
+        run: |
+          node src/cli.ts inspect fixtures/vault-secure/vault_secure.idl.json --format markdown
+          node src/cli.ts diff fixtures/vault-secure/vault_secure.idl.json fixtures/vault-vulnerable/vault_vulnerable.idl.json --format sarif
+          node src/cli.ts scan fixtures/vault-secure/vault_secure.rs --idl fixtures/vault-secure/vault_secure.idl.json --fail-on-findings
+          node src/cli.ts pda --program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s --seed utf8:metadata --seed pubkey:metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s --seed pubkey:So11111111111111111111111111111111111111112 --format text

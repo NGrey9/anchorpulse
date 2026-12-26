@@ -1,0 +1,166 @@
+{
+  "address": "Vau1tSecuRe11111111111111111111111111111111",
+  "metadata": {
+    "name": "treasury_vault",
+    "version": "1.0.0",
+    "spec": "0.1.0",
+    "description": "Hardened Anchor 0.30+ SOL Treasury Vault reference fixture for AnchorPulse."
+  },
+  "instructions": [
+    {
+      "name": "initialize_vault",
+      "docs": ["Initialize a PDA-owned treasury vault bound to an authority signer."],
+      "discriminator": [48, 191, 163, 44, 71, 129, 63, 164],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "authority" },
+              { "kind": "arg", "path": "vault_id" }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        { "name": "vault_id", "type": "u64" }
+      ]
+    },
+    {
+      "name": "deposit",
+      "docs": ["Deposit SOL into the authority-owned vault with checked arithmetic."],
+      "discriminator": [242, 35, 198, 137, 82, 225, 242, 182],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "authority" },
+              { "kind": "account", "path": "vault.vault_id", "account": "VaultState" }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["vault"]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        { "name": "amount", "type": "u64" }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "docs": ["Withdraw SOL from the vault with signer, has_one, and checked_sub validation."],
+      "discriminator": [183, 18, 70, 156, 148, 109, 161, 34],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "authority" },
+              { "kind": "account", "path": "vault.vault_id", "account": "VaultState" }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["vault"]
+        }
+      ],
+      "args": [
+        { "name": "amount", "type": "u64" }
+      ]
+    },
+    {
+      "name": "close_vault",
+      "docs": ["Safely close an empty vault and reclaim rent to the verified authority."],
+      "discriminator": [141, 103, 17, 126, 72, 75, 29, 29],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "authority" },
+              { "kind": "account", "path": "vault.vault_id", "account": "VaultState" }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["vault"]
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "VaultState",
+      "discriminator": [228, 196, 82, 165, 98, 210, 235, 152]
+    }
+  ],
+  "events": [
+    {
+      "name": "VaultUpdated",
+      "discriminator": [93, 187, 145, 216, 134, 201, 3, 105]
+    }
+  ],
+  "errors": [
+    { "code": 6000, "name": "ZeroAmount", "msg": "Amount must be greater than zero." },
+    { "code": 6001, "name": "MathOverflow", "msg": "Arithmetic overflow detected." },
+    { "code": 6002, "name": "InsufficientFunds", "msg": "Insufficient vault balance." },
+    { "code": 6003, "name": "VaultNotEmpty", "msg": "Vault balance must be zero before closing." }
+  ],
+  "types": [
+    {
+      "name": "VaultState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "pubkey" },
+          { "name": "vault_id", "type": "u64" },
+          { "name": "balance", "type": "u64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    },
+    {
+      "name": "VaultUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "pubkey" },
+          { "name": "balance", "type": "u64" }
+        ]
+      }
+    }
+  ]
+}

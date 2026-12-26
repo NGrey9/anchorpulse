@@ -1,0 +1,127 @@
+{
+  "address": "Vau1tVu1n1111111111111111111111111111111111",
+  "metadata": {
+    "name": "treasury_vault_vulnerable",
+    "version": "1.1.0-vuln",
+    "spec": "0.1.0",
+    "description": "Intentionally vulnerable Anchor IDL fixture with breaking schema & security regressions."
+  },
+  "instructions": [
+    {
+      "name": "initialize_vault",
+      "discriminator": [48, 191, 163, 44, 71, 129, 63, 164],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116, 95, 118, 50] },
+              { "kind": "account", "path": "authority" },
+              { "kind": "arg", "path": "vault_id" }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        { "name": "vault_id", "type": "u64" }
+      ]
+    },
+    {
+      "name": "deposit",
+      "discriminator": [242, 35, 198, 137, 82, 225, 242, 182],
+      "accounts": [
+        { "name": "authority", "writable": true, "signer": true },
+        { "name": "vault", "writable": true }
+      ],
+      "args": [
+        { "name": "amount", "type": "u128" }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [183, 18, 70, 156, 148, 109, 161, 34],
+      "accounts": [
+        { "name": "vault", "writable": true },
+        { "name": "authority", "writable": false, "signer": false }
+      ],
+      "args": [
+        { "name": "amount", "type": "u64" }
+      ]
+    },
+    {
+      "name": "execute_cpi_transfer",
+      "discriminator": [98, 206, 205, 118, 22, 117, 38, 57],
+      "accounts": [
+        { "name": "authority", "writable": true, "signer": true },
+        { "name": "recipient", "writable": true },
+        { "name": "target_program" }
+      ],
+      "args": [
+        { "name": "amount", "type": "u64" }
+      ]
+    },
+    {
+      "name": "close_vault",
+      "discriminator": [141, 103, 17, 126, 72, 75, 29, 29],
+      "accounts": [
+        { "name": "vault", "writable": true },
+        { "name": "authority", "writable": true, "signer": true }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_with_custom_bump",
+      "discriminator": [94, 129, 147, 61, 46, 113, 247, 59],
+      "accounts": [
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              { "kind": "const", "value": [118, 97, 117, 108, 116] },
+              { "kind": "account", "path": "authority" }
+            ]
+          }
+        },
+        { "name": "authority", "signer": true }
+      ],
+      "args": [
+        { "name": "custom_bump", "type": "u8" }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "VaultState",
+      "discriminator": [228, 196, 82, 165, 98, 210, 235, 152]
+    }
+  ],
+  "errors": [
+    { "code": 6000, "name": "ZeroAmount", "msg": "Amount must be greater than zero." },
+    { "code": 6001, "name": "InsufficientFunds", "msg": "Insufficient vault balance." }
+  ],
+  "types": [
+    {
+      "name": "VaultState",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          { "name": "authority", "type": "pubkey" },
+          { "name": "vault_id", "type": "u64" },
+          { "name": "balance", "type": "u64" },
+          { "name": "bump", "type": "u8" }
+        ]
+      }
+    }
+  ]
+}

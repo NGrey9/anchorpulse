@@ -1,0 +1,24 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+coverage/
+
+# Environment & local secrets
+.env
+.env.*
+
+# Generated reports & logs
+*.sarif
+*.log
+npm-debug.log*
+
+# Python cache (for optional Playwright UI audit)
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
