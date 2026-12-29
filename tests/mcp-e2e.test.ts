@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { describe, it } from 'node:test';
@@ -191,6 +192,77 @@ describe('AnchorPulse Native stdio MCP Server E2E (Real Subprocess)', () => {
       assert.ok(client.rawStdoutLines.length >= 9);
     } finally {
       await client.close();
+    }
+  });
+
+  it('ships valid Official MCP Registry server.json (2025-12-11), glama.json, non-root Dockerfile/.dockerignore & SHA-pinned GHCR/OIDC workflows', () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
+    assert.ok(!existsSync(join(ROOT, 'pro-pack')), 'Commercial pro-pack/ must not exist in public MIT repo');
+    assert.ok(!existsSync(join(ROOT, 'pro-packs')), 'Commercial pro-packs/ must not exist in public MIT repo');
+    const rootFiles = readdirSync(ROOT);
+    assert.equal(
+      rootFiles.some((f) => f.endsWith('.zip')),
+      false,
+      'Public MIT repo must not contain root .zip archives',
+    );
+
+    const serverJson = JSON.parse(readFileSync(join(ROOT, 'server.json'), 'utf8')) as {
+      $schema: string;
+      name: string;
+      title: string;
+      description: string;
+      version: string;
+      websiteUrl: string;
+      repository: { url: string; source: string; id: string };
+      packages: Array<Record<string, unknown>>;
+    };
+    assert.equal(serverJson.$schema, 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
+    assert.equal(serverJson.name, 'io.github.NGrey9/anchorpulse');
+    assert.equal(serverJson.version, pkg.version);
+    assert.ok(serverJson.description.length >= 1 && serverJson.description.length <= 100);
+    assert.equal(serverJson.websiteUrl, 'https://ngrey9.github.io/anchorpulse/');
+    assert.deepEqual(serverJson.repository, {
+      url: 'https://github.com/NGrey9/anchorpulse',
+      source: 'github',
+      id: '1512256777',
+    });
+    const ociPkg = serverJson.packages[0];
+    assert.ok(ociPkg, 'server.json must include an OCI package entry');
+    assert.equal(ociPkg.registryType, 'oci');
+    assert.equal(ociPkg.identifier, `ghcr.io/ngrey9/anchorpulse:v${pkg.version}`);
+    assert.equal(ociPkg.runtimeHint, 'docker');
+    assert.deepEqual(ociPkg.transport, { type: 'stdio' });
+    assert.equal('registryBaseUrl' in ociPkg, false);
+    assert.equal('version' in ociPkg, false);
+    assert.equal('fileSha256' in ociPkg, false);
+
+    const glamaJson = JSON.parse(readFileSync(join(ROOT, 'glama.json'), 'utf8')) as {
+      $schema: string;
+      maintainers: string[];
+    };
+    assert.equal(glamaJson.$schema, 'https://glama.ai/mcp/schemas/server.json');
+    assert.deepEqual(glamaJson.maintainers, ['NGrey9']);
+
+    const dockerfile = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
+    assert.match(dockerfile, /^FROM node:24-alpine\b/m);
+    assert.ok(dockerfile.includes('io.modelcontextprotocol.server.name="io.github.NGrey9/anchorpulse"'));
+    assert.match(dockerfile, /^USER anchorpulse\b/m);
+    assert.match(dockerfile, /^CMD \["node", "src\/mcp-server\.ts"\]\s*$/m);
+
+    const dockerignore = readFileSync(join(ROOT, '.dockerignore'), 'utf8');
+    for (const item of ['.git', '.github', 'docs', 'web', 'tests', 'pro-pack', 'pro-packs', '*.zip', '.env']) {
+      assert.ok(dockerignore.split(/\r?\n/).some((line) => line.trim() === item), `.dockerignore missing ${item}`);
+    }
+
+    for (const wfName of ['ghcr.yml', 'mcp-registry-publish.yml']) {
+      const yml = readFileSync(join(ROOT, '.github', 'workflows', wfName), 'utf8');
+      assert.equal(yml.includes('\t'), false, `${wfName} must not contain tabs`);
+      assert.match(yml, /\bworkflow_dispatch:/);
+      const uses = [...yml.matchAll(/^\s*uses:\s*([^\s#]+)/gm)].map((m) => m[1] ?? '');
+      assert.ok(uses.length >= 3, `${wfName} expected >= 3 pinned actions`);
+      for (const ref of uses) {
+        assert.match(ref, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/, `Unpinned action in ${wfName}: ${ref}`);
+      }
     }
   });
 });

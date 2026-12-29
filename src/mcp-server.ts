@@ -40,6 +40,12 @@ export const MCP_TOOLS = [
     name: 'inspect_idl',
     description:
       'Parse and normalize a Solana Anchor IDL (v0.30+ or legacy v0.28/v0.29), verify 8-byte SHA-256 discriminators, calculate struct byte layouts, and list instruction signer/writable/PDA matrices.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -59,6 +65,12 @@ export const MCP_TOOLS = [
     name: 'diff_idl',
     description:
       'Compare a base Anchor IDL against a target Anchor IDL to detect breaking changes (program address, discriminator changes, account reordering, dropped signer regressions, writable/arg/PDA/layout changes) with JSON, Markdown, or SARIF 2.1.0 output.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -79,6 +91,12 @@ export const MCP_TOOLS = [
     name: 'scan_anchor_security',
     description:
       'Run AnchorPulse 8-rule static security pre-flight analysis on Anchor Rust (.rs) source with optional IDL cross-check (missing Signer, missing /// CHECK:, missing has_one/owner check, init_if_needed risk, arbitrary CPI invoke, unchecked arithmetic, manual close revival, non-canonical PDA bump).',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -99,6 +117,12 @@ export const MCP_TOOLS = [
     name: 'derive_pda_blueprint',
     description:
       'Derive a canonical Solana Program Derived Address (PDA) and canonical bump (0..255) locally using SHA-256 + Ed25519 off-curve verification, and emit ready-to-use Anchor Rust & @solana/web3.js TypeScript snippets.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       required: ['programId', 'seeds'],
