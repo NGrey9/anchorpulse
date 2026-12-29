@@ -1,5 +1,7 @@
 # AnchorPulse `v1.1.0`
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ngrey9-anchorpulse-9a61d76e/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ngrey9-anchorpulse-9a61d76e)
+
 **Zero-dependency, local-first Solana Anchor IDL Account-Matrix & Rent-Exempt Inspector, Breaking-Change Diff Engine (SARIF 2.1.0), 8-Rule Static Security Pre-Flight Scanner with Before/After Rust Patch Diffs & 1-Click Auto-Fix, Ed25519 PDA Blueprint Studio, and Native `stdio` MCP Server.**
 
 - **Live 1-Click Web Explorer (GitHub Pages):** [https://ngrey9.github.io/anchorpulse/](https://ngrey9.github.io/anchorpulse/) *(100% client-side in your browser — zero install, zero backend, zero RPC, zero private keys)*
