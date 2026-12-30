@@ -23,9 +23,11 @@ import json
 import os
 import re
 import socketserver
+import struct
 import subprocess
 import threading
 import time
+import urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -172,6 +174,50 @@ def audit_viewport(browser, origin: str, target_url: str, mode: str, width: int,
 
     # 1. Inspect Tab: Visual Account-Matrix, 8-Byte Discriminator & Rent-Exempt Lamports
     check_no_overflow("inspect-initial")
+
+    og_meta = page.evaluate(
+        """() => ({
+          ogImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '',
+          twitterCard: document.querySelector('meta[name="twitter:card"]')?.getAttribute('content') || '',
+          twitterImage: document.querySelector('meta[name="twitter:image"]')?.getAttribute('content') || '',
+          suiteLinks: Array.from(document.querySelectorAll('.suite-strip a[href]')).map((a) => ({
+            href: a.getAttribute('href'),
+            target: a.getAttribute('target') || '',
+            rel: a.getAttribute('rel') || '',
+          })),
+        })"""
+    )
+    assert og_meta["ogImage"] == "https://ngrey9.github.io/anchorpulse/og-card.png"
+    assert og_meta["twitterCard"] == "summary_large_image"
+    assert og_meta["twitterImage"] == "https://ngrey9.github.io/anchorpulse/og-card.png"
+    suite_hrefs = {item["href"] for item in og_meta["suiteLinks"]}
+    for req_href in (
+        "https://ngrey9.github.io/veristack-studio/",
+        "https://ngrey9.github.io/veristack-studio/#mcp-bundle",
+        "https://ngrey9.github.io/burnclamp/",
+        "https://ngrey9.github.io/pinfence/",
+        "https://ngrey9.github.io/hookguard/",
+        "https://ngrey9.github.io/rowfence/",
+    ):
+        assert req_href in suite_hrefs, f"Footer missing {req_href}"
+    for item in og_meta["suiteLinks"]:
+        assert item["target"] == "_blank" and "noopener" in item["rel"] and "noreferrer" in item["rel"]
+
+    if mode == "docs":
+        base_doc_url = target_url.rstrip("/")
+        with urllib.request.urlopen(f"{base_doc_url}/og-card.png") as r:
+            assert r.status == 200
+            png_bytes = r.read()
+            assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+            assert struct.unpack(">II", png_bytes[16:24]) == (1200, 630)
+        for seo_file, needle in [
+            ("llms.txt", "io.github.NGrey9/anchorpulse"),
+            ("robots.txt", "Sitemap: https://ngrey9.github.io/anchorpulse/sitemap.xml"),
+            ("sitemap.xml", "<loc>https://ngrey9.github.io/anchorpulse/llms.txt</loc>"),
+        ]:
+            with urllib.request.urlopen(f"{base_doc_url}/{seo_file}") as r:
+                assert r.status == 200
+                assert needle in r.read().decode("utf-8"), f"{seo_file} missing {needle}"
     assert "treasury_vault" in page.locator("#inspect-format-badge").inner_text()
     ix_text = page.locator("#inspect-instructions").inner_text()
     assert 'sha256("global:initialize_vault")[0..8]' in ix_text

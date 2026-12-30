@@ -1,0 +1,53 @@
+# AnchorPulse v1.1.0
+
+> Local-first, zero-dependency Solana Anchor IDL Account-Matrix & Rent-Exempt Inspector (`v0.30+` and Legacy `v0.28`/`v0.29`), 11-Rule Breaking-Change & Security-Regression Diff Engine (OASIS SARIF 2.1.0), 8-Rule Static Security Pre-Flight Scanner (`AP-SEC-001..008`, 8/8 CWE parity, 1-Click Auto-Fix Rust patches), pure-`BigInt` Ed25519 Canonical PDA Blueprint Studio, native `stdio` MCP server, and 100% client-side Strict-CSP Web Explorer.
+
+## Canonical Links & Distribution
+
+- [Offline Strict-CSP Web Explorer](https://ngrey9.github.io/anchorpulse/): 4-tab client-side Solana Anchor IDL, Diff, Security & PDA studio (`0` RPC calls, `0` private keys, `0` telemetry)
+- [MIT Open-Source Repository](https://github.com/NGrey9/anchorpulse): Zero runtime dependencies (`Node.js >= 24`, MIT Public Good, Release `v1.1.0`: `https://github.com/NGrey9/anchorpulse/releases/tag/v1.1.0`)
+- **Official MCP Registry Namespace:** `io.github.NGrey9/anchorpulse`
+- **Public GHCR OCI Image:** `ghcr.io/ngrey9/anchorpulse:v1.1.0` (non-root Alpine container, default `stdio` MCP transport)
+- **MCP `stdio` Tools (4):** `inspect_idl`, `diff_idl`, `scan_anchor_security`, `derive_pda_blueprint`
+- [Privacy & Zero-Telemetry Policy](https://ngrey9.github.io/anchorpulse/privacy.html)
+
+## CLI & Air-Gapped Container Commands
+
+```bash
+# 1. Inspect Anchor IDL, SHA-256 discriminators & Solana runtime rent-exempt lamports
+node src/cli.ts inspect fixtures/vault-secure/vault_secure.idl.json --format markdown
+
+# 2. Diff two IDLs for breaking changes & signer regressions (exit 2 on breaking)
+node src/cli.ts diff fixtures/vault-secure/vault_secure.idl.json fixtures/vault-vulnerable/vault_vulnerable.idl.json --format sarif --fail-on-breaking
+
+# 3. Run 8-rule static security pre-flight on Rust + IDL (exit 2 on findings, 0 when clean)
+node src/cli.ts scan fixtures/vault-vulnerable/vault_vulnerable.rs --idl fixtures/vault-vulnerable/vault_vulnerable.idl.json --format markdown
+
+# 4. Derive canonical Mainnet Solana PDA offline via pure-BigInt Ed25519 math
+node src/cli.ts pda --program metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s --seed utf8:metadata --seed pubkey:metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s --seed pubkey:So11111111111111111111111111111111111111112 --format text
+
+# 5. Run native stdio MCP server locally or air-gapped via GHCR OCI
+node src/mcp-server.ts
+docker run -i --rm --network none ghcr.io/ngrey9/anchorpulse:v1.1.0
+```
+
+## Empirical Verification & Cryptographic Benchmarks
+
+- **Runtime Dependencies:** `0` (`Node.js >= 24`, `0` RPC calls, `0` private keys).
+- **8-Rule Static Pre-Flight (`AP-SEC-001..008`):** Detects all 8/8 CWEs (`CWE-862`, `CWE-20`, `CWE-285`, `CWE-665`, `CWE-94`, `CWE-190`, `CWE-672`, `CWE-345`; `2 critical · 9 high` on `vault_vulnerable.rs`) and 1-Click Auto-Fix patches cleanly to `GATE PASS` (`0` findings).
+- **Verified Mainnet PDA & Rent Vectors:** Wrapped SOL Metaplex Metadata PDA `6dM4TqWyWJsbx7obrdLcviBkTafD5E8av61zfU6jq57X` (bump `255`), USDC Metadata PDA `5x38Kp4hvdomTCnCrAny4UtMUt5rQBdB6px2K1Ui45Wq` (bump `255`), and `VaultState = 57 B` -> `1,287,600 lamports` (`0.00128760 SOL`).
+- **Automated Verification:** Full Node 24 test suite (`npm test`: crypto/PDA, IDL parser/diff, 8-rule adversarial security, real stdio MCP E2E & Node/browser parity) + Playwright Chromium audit (`1440×900` & `390×844`, `0px` overflow, `XSS=None`).
+
+## Open-Source Public Good & VeriStack Studio Ecosystem
+
+- **AnchorPulse License:** `100%` **MIT Open-Source Public Good (`$0` forever)** for Solana builders.
+- **VeriStack MCP Security + FinOps All-in-One Bundle (`$49` one-time · Save `$48` · Polar.sh USD · 14-Day Refund):** `https://buy.polar.sh/polar_cl_TrhWQPsqLPKw417NECe9P3SpXUyCEUv7LlsAE1LO8fC` (BurnClamp Team `$39` + PinFence SecOps `$39` + DataExit Starter `$19`, 6 instant Polar.sh benefits via [Polar.sh Customer Portal](https://polar.sh/ngrey9-studio/portal)).
+
+## VeriStack Studio — 8 Active Official MCP Registry Servers
+
+- [VeriStack Studio Catalog](https://ngrey9.github.io/veristack-studio/): Full catalog of 8 Official MCP Registry servers, 14 local-first commercial kits & `.well-known/ai-catalog.json`
+- [BurnClamp ($9–$39)](https://ngrey9.github.io/burnclamp/) (`io.github.NGrey9/burnclamp`): Local AI Agent & MCP FinOps Circuit-Breaker & Bloat X-Ray
+- [PinFence ($9–$39)](https://ngrey9.github.io/pinfence/) (`io.github.NGrey9/pinfence`): MCP Tool-Poisoning Scanner, `O(n)` Tag-Block Unicode Decoder & SHA-256 `mcp.lock.json`
+- [HookGuard ($9–$39)](https://ngrey9.github.io/hookguard/) (`io.github.NGrey9/hookguard`): 7-Scheme RFC 4231 HMAC Webhook Verifier & Loopback Chaos Runner
+- [RowFence ($9–$39)](https://ngrey9.github.io/rowfence/) (`io.github.NGrey9/rowfence`): 12-Rule PostgreSQL & Supabase RLS Auditor, 4×4 Tenant Matrix & pgTAP Generator
+- [DataExit Kit](https://ngrey9.github.io/dataexit-eu-act/) (`io.github.NGrey9/dataexit-eu-act`) · [BugSnap MCP](https://ngrey9.github.io/bugsnap-mcp/) (`io.github.NGrey9/bugsnap-mcp`) · [CertCliff 2027](https://ngrey9.github.io/certcliff-2027/) (`io.github.NGrey9/certcliff-2027`)

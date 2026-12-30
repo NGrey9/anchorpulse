@@ -225,16 +225,84 @@ describe('Zero-Slop, Zero-Placeholder, Zero-Secret, Zero-Unsafe-DOM Repository A
 
     assert.equal(/\bon[a-z]+\s*=/i.test(webHtml), false, 'Inline event handler found in index.html');
     assert.equal(/\bstyle\s*=/i.test(webHtml), false, 'Inline style= found in index.html');
-    assert.equal(/https?:\/\//i.test(webHtml), false, 'External URL/CDN found in index.html');
+    assert.equal(/<script\b[^>]*src="https?:/i.test(webHtml), false, 'External script found in index.html');
+    assert.equal(/<link\b[^>]*href="https?:/i.test(webHtml), false, 'External stylesheet/link found in index.html');
+    assert.equal(/<img\b[^>]*src="https?:/i.test(webHtml), false, 'External image tag found in index.html');
+    assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/i.test(webHtml), false, 'External CDN found in index.html');
     assert.equal(/https?:\/\//i.test(webCss), false, 'External URL/CDN found in styles.css');
     assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/i.test(webApp), false);
     assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/i.test(webEngineSrc), false);
+    for (const m of webHtml.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) {
+      assert.match(m[0], /\brel="[^"]*noopener[^"]*noreferrer[^"]*"/, `target="_blank" link missing rel="noopener noreferrer": ${m[0]}`);
+    }
 
     if (existsSync(join(ROOT, 'docs'))) {
       for (const fname of ['index.html', 'styles.css', 'app.js', 'engine.js', 'fixtures.js', 'favicon.svg', 'privacy.html']) {
         const wBuf = readFileSync(join(ROOT, 'web', fname));
         const dBuf = readFileSync(join(ROOT, 'docs', fname));
         assert.equal(Buffer.compare(wBuf, dBuf), 0, `web/${fname} and docs/${fname} must be byte-identical`);
+      }
+
+      const docsDir = join(ROOT, 'docs');
+      const pngBuf = readFileSync(join(docsDir, 'og-card.png'));
+      assert.equal(pngBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'docs/og-card.png missing PNG signature');
+      assert.equal(pngBuf.readUInt32BE(16), 1200, 'docs/og-card.png width must be 1200');
+      assert.equal(pngBuf.readUInt32BE(20), 630, 'docs/og-card.png height must be 630');
+
+      for (const token of [
+        '<meta property="og:title"',
+        '<meta property="og:description"',
+        '<meta property="og:image" content="https://ngrey9.github.io/anchorpulse/og-card.png">',
+        '<meta property="og:url" content="https://ngrey9.github.io/anchorpulse/">',
+        '<meta property="og:type" content="website">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        '<meta name="twitter:image" content="https://ngrey9.github.io/anchorpulse/og-card.png">',
+        'VeriStack Studio &mdash; 8 Active Official MCP Registry Servers',
+        'https://ngrey9.github.io/veristack-studio/',
+        'https://ngrey9.github.io/veristack-studio/#mcp-bundle',
+        'https://ngrey9.github.io/burnclamp/',
+        'https://ngrey9.github.io/pinfence/',
+        'https://ngrey9.github.io/hookguard/',
+        'https://ngrey9.github.io/rowfence/',
+      ]) {
+        assert.ok(webHtml.includes(token), `index.html missing ${token}`);
+      }
+
+      const readmeMd = readFileSync(join(ROOT, 'README.md'), 'utf8');
+      for (const token of [
+        'VeriStack Studio — 8 Active Official MCP Registry Servers',
+        'https://ngrey9.github.io/veristack-studio/',
+        'https://ngrey9.github.io/burnclamp/',
+        'https://ngrey9.github.io/pinfence/',
+        'https://ngrey9.github.io/hookguard/',
+        'https://ngrey9.github.io/rowfence/',
+        'https://buy.polar.sh/polar_cl_TrhWQPsqLPKw417NECe9P3SpXUyCEUv7LlsAE1LO8fC',
+      ]) {
+        assert.ok(readmeMd.includes(token), `README.md missing ${token}`);
+      }
+
+      const robots = readFileSync(join(docsDir, 'robots.txt'), 'utf8');
+      assert.match(robots, /Allow:\s*\//);
+      assert.ok(robots.includes('Sitemap: https://ngrey9.github.io/anchorpulse/sitemap.xml'));
+
+      const sitemap = readFileSync(join(docsDir, 'sitemap.xml'), 'utf8');
+      const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? '');
+      assert.equal(locs.length, 3);
+      for (const loc of locs) {
+        assert.ok(loc.startsWith('https://ngrey9.github.io/anchorpulse/'), `Unexpected sitemap loc: ${loc}`);
+        const rel = loc.slice('https://ngrey9.github.io/anchorpulse/'.length) || 'index.html';
+        assert.ok(existsSync(join(docsDir, rel)), `sitemap.xml references missing docs/${rel}`);
+      }
+
+      const llms = readFileSync(join(docsDir, 'llms.txt'), 'utf8');
+      for (const token of [
+        'io.github.NGrey9/anchorpulse',
+        'ghcr.io/ngrey9/anchorpulse:v1.1.0',
+        'https://github.com/NGrey9/anchorpulse',
+        'https://ngrey9.github.io/anchorpulse/',
+        'https://buy.polar.sh/polar_cl_TrhWQPsqLPKw417NECe9P3SpXUyCEUv7LlsAE1LO8fC',
+      ]) {
+        assert.ok(llms.includes(token), `docs/llms.txt missing ${token}`);
       }
     }
   });
